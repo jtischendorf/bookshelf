@@ -175,7 +175,7 @@ async function readRow(r, c) {
 }
 async function find(r, again) {
   r.s = 'look'; S.pileDraw(); let x; try { const own = S.books().find(b => b.isbn === r.i); x = own ? {title: own.title, author: own.author, about: own.about, img: own.img, pages: own.pages} : await window.LOOKUP.quick(r.i) } catch (e) { console.error(e); r.s = 'slow'; r.n = (r.n || 0) + 1; r.wait = e.message !== 'quota' && r.n < 4; if (!again) beep(false) }
-  if (r.s === 'look') settle(r, x);
+  if (x?.unsure) r.g = true; if (r.s === 'look') settle(r, x);
   if (bad(r)) r.aft = rows[rows.indexOf(r) + 1]?.t || ''; saveRows(); S.pileDraw();
 }
 // Books the lists were too busy to answer for are tried again, one at a time, without stopping the pile.
