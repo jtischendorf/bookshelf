@@ -268,6 +268,17 @@ function lost(isbn, t) {
 const blank = {author: '', liked: '', after: '', notes: '', isbn: '', about: '', img: '', looked: false, sorted: false, series: '', num: 0, mates: [], pages: 0, genre: '', past: [], color: '', ink: '', started: '', finished: ''};
 window.SHELF = {snap: () => $('cam').click(), blank, split, NAME, DONE, GONE, HAD, drip,books: () => books, esc, norm, last, cover, put, toast, openBook, today, scanned, load, small, blob, draw};
 
+// ---- version
+// Compares this copy with the one on the website, when the app opens, comes back into view, or Account is opened.
+const VER = window.SHELF_CONFIG?.version || ''; let verAt = 0;
+async function newest(now) {
+  if (!LIB.live || (!now && Date.now() - verAt < 6e5)) return; verAt = Date.now(); $('ver').textContent = `Version ${VER}, ${window.SHELF_CONFIG.released}. Checking for updates…`;
+  try { const v = (await (await fetch('config.js?' + Date.now(), {cache: 'no-store'})).text()).match(/version: "([^"]+)"/)?.[1], old = !!v && v !== VER; $('ver').textContent = `Version ${VER}, ${window.SHELF_CONFIG.released}. ${old ? `Version ${v} is ready.` : 'You have the newest version.'}`; $('upd').hidden = $('upd2').hidden = !old }
+  catch { $('ver').textContent = `Version ${VER}, ${window.SHELF_CONFIG.released}. Couldn’t check for updates.` }
+}
+$('upd').onclick = $('upd2').onclick = async e => { e.currentTarget.disabled = true; e.currentTarget.textContent = 'Updating…'; flush(); await Promise.allSettled(['./', 'index.html', 'app.js', 'pages.js', 'import.js', 'data.js', 'lookup.js', 'config.js'].map(f => fetch(f, {cache: 'reload'}))); location.reload() };
+$('me').addEventListener('click', () => newest(true)); document.addEventListener('visibilitychange', () => { if (!document.hidden) newest() }); setTimeout(newest, 4000);
+
 // ---- start
 // After an import, fills in details a few at a time so the free services aren't rushed.
 let dripT = 0, pause = 0;
