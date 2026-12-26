@@ -59,7 +59,7 @@ function screen(m) {
 const plain = e => ({'auth/email-already-in-use': 'That email already has an account. Try signing in.', 'auth/invalid-credential': 'That email and password don’t match.', 'auth/wrong-password': 'That email and password don’t match.', 'auth/user-not-found': 'That email and password don’t match.', 'auth/weak-password': 'Please choose a longer password.', 'auth/password-does-not-meet-requirements': 'Please choose a stronger password.', 'auth/invalid-email': 'Please check that email address.', 'auth/too-many-requests': 'Too many tries. Please wait a few minutes.', 'auth/network-request-failed': 'No connection. Check your internet and try again.', 'auth/user-disabled': 'This account has been turned off.', 'auth/operation-not-allowed': 'Email sign-in isn’t turned on in Firebase yet.', unavailable: 'No connection. Check your internet and try again.'}[e.code] || e.say || 'That didn’t work. Please try again.');
 async function join(user) {
   uid = user.uid;
-  try { await F.setDoc(member(), {code: $('s-code').value.trim()}) } catch (e) { uid = null; throw e.code === 'permission-denied' ? {code: 'invite', say: $('s-code').value.trim() ? 'That invite code isn’t right.' : 'Please enter your invite code.'} : e }
+  try { await F.setDoc(member(), {code: $('s-code').value.trim(), email: user.email, joined: Date.now()}) } catch (e) { uid = null; throw e.code === 'permission-denied' ? {code: 'invite', say: $('s-code').value.trim() ? 'That invite code isn’t right.' : 'Please enter your invite code.'} : e }
 }
 $('s-form').onsubmit = async e => {
   e.preventDefault(); err(''); good(''); if (working) return; working = true; $('s-go').disabled = true;
@@ -79,12 +79,14 @@ async function enter(user) {
   uid = user.uid; let m; try { m = await wait(F.getDocFromServer(member()), navigator.onLine ? 6000 : 1) } catch (e) { console.error(e) }
   if (m && !m.exists()) return screen('finish');
   $('auth').hidden = true; $('app').hidden = false; $('p-mail').textContent = user.email;
+  if (m && !m.data().email) F.updateDoc(member(), {email: user.email}).catch(() => {});
+  F.getDocFromServer(access()).then(s => { code = s.data()?.code || ''; $('own').hidden = false }).catch(() => {});
   stop?.(); stop = F.onSnapshot(F.collection(fs, 'users', uid, 'books'), s => heard(s.docs.map(d => ({...d.data(), id: d.id}))), bad);
   stop2?.(); stop2 = F.onSnapshot(F.collection(fs, 'users', uid, 'info'), s => told(Object.fromEntries(s.docs.map(d => [d.id, d.data()]))), bad);
 }
 
 // ---- account
-$('me').onclick = () => { $('p-msg').textContent = ''; $('acct').showModal() };
+$('me').onclick = () => { $('p-msg').textContent = ''; $('acct').showModal(); if (!$('own').hidden) { $('o-code').value = code; tell(''); readers() } };
 const say = t => $('p-msg').textContent = t, recheck = p => F.reauthenticateWithCredential(auth.currentUser, F.EmailAuthProvider.credential(auth.currentUser.email, p));
 const act = f => async e => { e.preventDefault(); const b = e.submitter || e.target; b.disabled = true; say(''); try { await f() } catch (x) { console.error(x); say(plain(x)) } b.disabled = false };
 $('p-p').onsubmit = act(async () => { await recheck($('p-old').value); await F.updatePassword(auth.currentUser, $('p-new').value); $('p-p').reset(); say('Password changed.') });
@@ -94,6 +96,26 @@ $('p-d').onsubmit = act(async () => { await recheck($('p-dp').value); const s = 
   for (let i = 0; i < s.docs.length; i += 400) { const w = F.writeBatch(fs); s.docs.slice(i, i + 400).forEach(d => w.delete(d.ref)); await w.commit() }
   for (const d of (await F.getDocs(F.collection(fs, 'users', uid, 'info'))).docs) await F.deleteDoc(d.ref);
   await F.deleteDoc(member()); await F.deleteUser(auth.currentUser); await leave() });
+
+// ---- owner tools: only the owner's email can use these, and the database rules enforce that
+const access = () => F.doc(fs, 'config', 'access'), tell = t => { $('o-t').textContent = t };
+let code = '';
+$('o-c').onsubmit = async e => { e.preventDefault(); const v = $('o-code').value.trim(); if (v.length < 6) return tell('Use at least 6 characters.');
+  e.submitter && (e.submitter.disabled = true); try { await F.setDoc(access(), {code: v}); code = v; tell('Saved. New readers need this code to join.') } catch (x) { console.error(x); tell(plain(x)) } e.submitter && (e.submitter.disabled = false) };
+$('o-inv').onclick = async () => { if (!code) return tell('Save an invite code first.'); const t = `Here’s your bookshelf app: ${location.origin + location.pathname}\nYour invite code: ${code}`;
+  try { await navigator.clipboard.writeText(t); tell('Invite copied. Paste it into a text or email.') } catch { tell(t) } };
+async function readers() {
+  const box = $('o-l'); try {
+    const all = (await F.getDocs(F.collection(fs, 'members'))).docs.map(d => ({id: d.id, ref: d.ref, ...d.data()})).sort((a, b) => (b.id === uid) - (a.id === uid) || (a.joined || 0) - (b.joined || 0));
+    $('o-n').textContent = all.length === 1 ? '1 reader' : all.length + ' readers';
+    box.replaceChildren(...all.map(r => { const li = document.createElement('li'), s = document.createElement('span'), n = document.createElement('small'); s.textContent = r.email || 'Email shows the next time they open the app';
+      n.textContent = [r.id === uid && 'You', r.joined && 'Joined ' + new Date(r.joined).toLocaleDateString(undefined, {month: 'short', day: 'numeric', year: 'numeric'})].filter(Boolean).join(', '); s.append(n); li.append(s);
+      if (r.id !== uid) { const b = document.createElement('button'); b.type = 'button'; b.className = 'plain'; b.textContent = 'Remove'; b.setAttribute('aria-label', 'Remove ' + (r.email || 'this reader')); let sure = false;
+        b.onclick = async () => { if (!sure) { sure = true; b.textContent = 'Tap again to remove'; b.removeAttribute('aria-label'); return } b.disabled = true;
+          try { await F.deleteDoc(r.ref); await readers(); tell('Removed. Change the invite code so they can’t rejoin.') } catch (x) { console.error(x); b.disabled = false; tell(plain(x)) } }; li.append(b) }
+      return li }));
+  } catch (x) { console.error(x); $('o-n').textContent = 'Readers'; tell('The reader list couldn’t load. ' + plain(x)) }
+}
 
 // ---- home screen
 const onHome = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
