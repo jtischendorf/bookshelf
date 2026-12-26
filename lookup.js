@@ -3,7 +3,13 @@
 const cfg = window.SHELF_CONFIG || {}, G = 'https://www.googleapis.com/books/v1/volumes', O = 'https://openlibrary.org';
 // Google's free allowance is 1,000 lookups a day. Background work stops early so that scanning always has some left.
 const day = () => new Date().toISOString().slice(0, 10), spent = () => { try { const [d, n] = (localStorage.getItem('shelf-day') || '').split(' '); return d === day() ? +n : 0 } catch { return 0 } };
-const get = async (u, ms = 9000) => { if (u.startsWith(G)) try { localStorage.setItem('shelf-day', day() + ' ' + (spent() + 1)) } catch {} const r = await fetch(u, {signal: AbortSignal.timeout(ms)}); if (!r.ok) throw Error('lookup ' + r.status); return r.json() };
+// Google's day starts over at midnight in California. Once it says the day's lookups are gone, it isn't asked again until then.
+const nap = ms => new Promise(r => setTimeout(r, ms)), out = () => { try { return Date.now() < +localStorage.getItem('shelf-out') } catch { return false } };
+const usedUp = perDay => { let ms = 6e4; if (perDay) { const [h, m] = new Date().toLocaleTimeString('en-GB', {timeZone: 'America/Los_Angeles'}).split(':').map(Number); ms = (1440 - h * 60 - m + 5) * 6e4 } try { localStorage.setItem('shelf-out', Date.now() + ms) } catch {} };
+// Open Library blocks a visitor who asks too fast. Everything but a scan waits its turn there, and stays out of the way while books are being scanned.
+let hot = 0, cool = 0, turn = Promise.resolve(), waiting = 0;
+const polite = () => { waiting++; return turn = turn.then(async () => { while (Date.now() < Math.max(hot, cool)) await nap(400); await nap(1100) }).finally(() => waiting--) };
+const get = async (u, ms = 9000) => { if (u.startsWith(G) && out()) throw Error('quota'); if (u.startsWith(G)) try { localStorage.setItem('shelf-day', day() + ' ' + (spent() + 1)) } catch {} const r = await fetch(u, {signal: AbortSignal.timeout(ms)}); if (r.status === 429) { if (u.startsWith(G)) usedUp(/per day/i.test(await r.text().catch(() => ''))); else if (u.startsWith(O)) cool = Date.now() + 25000 } if (!r.ok) throw Error('lookup ' + r.status); return r.json() };
 const norm = s => String(s || '').toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^(the|a|an) /, '');
 const good = s => { s = String(s || '').replace(/[^0-9X]/gi, '').toUpperCase(); if (s.length === 10 && [...s].reduce((t, c, i) => t + (c === 'X' ? 10 : +c) * (10 - i), 0) % 11 === 0) { s = '978' + s.slice(0, 9); return s + (10 - [...s].reduce((t, c, i) => t + c * (i % 2 ? 3 : 1), 0) % 10) % 10 }
   return s.length === 13 && !s.includes('X') && [...s].reduce((t, c, i) => t + c * (i % 2 ? 3 : 1), 0) % 10 === 0 ? s : '' };
@@ -19,23 +25,27 @@ async function google(b, isbn) {
   if (!cfg.booksKey) return null;
   let v = null, about = ''; if (isbn) { v = (await search('isbn:' + isbn))[0]; if (v) { v = await full(v); about = tidy(v.description) } }
   const t = b.title || v?.title, a = b.author || v?.authors?.[0] || '';
-  if (about.length < 400 && t) { const l = (await search(`intitle:"${t.split(':')[0]}"${a ? ' inauthor:' + who(a) : ''}`)).filter(x => same(x.title, t) && by(x.authors, a)).sort((p, q) => !!pickIsbn(nums(q)) - !!pickIsbn(nums(p)) || (q.description || '').length - (p.description || '').length);
-    for (const x of l.slice(0, 2)) { const y = await full(x), d = tidy(y.description); v ||= y; if (d.length > about.length) about = d; if (about.length >= 400) break } }
+  if (about.length < 150 && t) { const l = (await search(`intitle:"${t.split(':')[0]}"${a ? ' inauthor:' + who(a) : ''}`)).filter(x => same(x.title, t) && by(x.authors, a)).sort((p, q) => !!pickIsbn(nums(q)) - !!pickIsbn(nums(p)) || (q.description || '').length - (p.description || '').length);
+    for (const x of l.slice(0, 2)) { const y = await full(x), d = tidy(y.description); v ||= y; if (d.length > about.length) about = d; if (about.length >= 150) break } }
   return v && {title: v.title, author: (v.authors || []).slice(0, 3).join(' and '), pages: v.pageCount || 0, isbn: isbn || pickIsbn(nums(v)), about, img: String(v.imageLinks?.thumbnail || '').replace(/^http:/, 'https:').replace('&edge=curl', '')};
 }
 async function open(b, isbn, ms) {
   const q = isbn ? 'isbn=' + isbn : 'title=' + encodeURIComponent(b.title.split(':')[0]) + (b.author ? '&author=' + encodeURIComponent(b.author.split(/ and |&/)[0].trim()) : '');
-  const r = await get(`${O}/search.json?${q}&limit=10&lang=en&fields=key,title,author_name,cover_i,isbn,number_of_pages_median,editions,editions.isbn,editions.cover_i`, ms), l = r.docs || [], d = isbn ? l[0] : l.find(x => same(x.title, b.title) && by(x.author_name, b.author)); if (!d) return null;
+  if (!ms) await polite(); const r = await get(`${O}/search.json?${q}&limit=10&lang=en&fields=key,title,author_name,cover_i,isbn,number_of_pages_median,editions,editions.isbn,editions.cover_i`, ms), l = r.docs || [], d = isbn ? l[0] : l.find(x => same(x.title, b.title) && by(x.author_name, b.author)); if (!d) return null;
   const e = d.editions?.docs?.[0] || {}, c = e.cover_i || d.cover_i; let about = '';
-  if (!ms && /^\/works\/\w+$/.test(d.key || '')) try { const w = await get(O + d.key + '.json'); about = tidy(w.description?.value || w.description) } catch (x) { console.error(x) }
+  if (!ms && /^\/works\/\w+$/.test(d.key || '')) try { await polite(); const w = await get(O + d.key + '.json'); about = tidy(w.description?.value || w.description) } catch (x) { console.error(x) }
   return {title: d.title.trim(), author: (d.author_name || []).slice(0, 2).join(' and '), pages: d.number_of_pages_median || 0, isbn: isbn || pickIsbn(e.isbn) || pickIsbn(d.isbn), about, img: c > 0 ? `https://covers.openlibrary.org/b/id/${+c}-M.jpg` : ''};
 }
-// The fast answer for a scan: Google first, which takes well under a second. Only if it doesn't know the number are the slower lists asked, side by side.
+// Open Library often writes a title like a sentence and adds the series in brackets.
+const small = /^(a|an|and|as|at|but|by|for|from|in|into|nor|of|on|or|the|to|with)$/, nicer = t => { t = String(t || '').trim(); const s = t.replace(/\s*\([^)]*\)?\s*$/, '') || t, w = s.split(' '); return w.length > 1 && !w.slice(1).some(x => /^\p{Lu}/u.test(x)) ? w.map((x, i) => i && small.test(x) && !/:$/.test(w[i - 1]) ? x : x.charAt(0).toUpperCase() + x.slice(1)).join(' ') : s };
+// The fast answer for a scan. Open Library goes first because it has no daily limit. Google and Apple join in if it doesn't know the number or is slow.
 async function apple(isbn) { const x = (await get('https://itunes.apple.com/lookup?isbn=' + isbn, 12000)).results?.[0]; return x?.trackName ? {title: x.trackName, author: x.artistName || '', pages: 0, isbn, about: tidy(x.description), img: ''} : null }
 async function quick(isbn) {
-  let off = 0; const v = cfg.booksKey ? await search('isbn:' + isbn).then(l => l.find(x => nums(x)?.some(n => good(n) === isbn)) || l[0], e => { console.error(e); off++ }) : null;
-  if (v?.title) return {title: v.title.slice(0, 300), author: (v.authors || []).slice(0, 3).join(' and ').slice(0, 200), pages: v.pageCount || 0, isbn, about: tidy(v.description), img: String(v.imageLinks?.thumbnail || '').replace(/^http:/, 'https:').replace('&edge=curl', ''), part: true};
-  const need = p => p.then(r => { if (!r) throw 0; return r }, e => { off++; throw e }); try { return {...await Promise.any([need(open({title: '', author: ''}, isbn, 15000)), need(apple(isbn))]), part: true} } catch { if (off) throw Error('slow'); return null }
+  hot = Date.now() + 8000; let off = 0, got = false; const miss = e => { if (e?.message !== 'quota') off++; console.error(e); return null };
+  const first = open({title: '', author: ''}, isbn, 9000).then(r => r && {...r, title: nicer(r.title)}).catch(miss), late = Promise.race([first, nap(1200)]);
+  const second = late.then(r => r || got || !cfg.booksKey ? null : search('isbn:' + isbn).then(l => { const v = l.find(x => nums(x)?.some(n => good(n) === isbn)) || l[0]; return v?.title ? {title: v.title.slice(0, 300), author: (v.authors || []).slice(0, 3).join(' and ').slice(0, 200), pages: v.pageCount || 0, isbn, about: tidy(v.description), img: String(v.imageLinks?.thumbnail || '').replace(/^http:/, 'https:').replace('&edge=curl', '')} : null })).catch(miss);
+  const third = late.then(r => r || got ? null : apple(isbn)).catch(miss), need = p => p.then(r => { if (!r) throw 0; return r });
+  try { return {...await Promise.any([need(first), need(second), need(third)]), part: true} } catch { if (off || out()) throw Error(off ? 'slow' : 'quota'); return null } finally { got = true; hot = Date.now() + 6000 }
 }
 // Older paperbacks carry the store's price code. Its publisher number and the small five-digit barcode beside it make up the ISBN.
 // Only publishers that used one ISBN prefix with their code are listed.
@@ -43,20 +53,20 @@ const HOUSE = {'071831': '0425', '070999': '0345', '076783': '0553', '071162': '
 const fromStore = (code, add) => { let p = HOUSE[String(code).padStart(13, '0').slice(1, 7)]; if (p === '0778' && /^66/.test(add)) p = '1551'; if (!p || !/^\d{5}$/.test(add)) return ''; const s = p + add.slice(p.length - 4), c = (11 - [...s].reduce((t, x, i) => t + x * (10 - i), 0) % 11) % 11; return good(s + (c === 10 ? 'X' : c)) };
 // Everything on sale by this author, with the year each title first shows up and what its listing says about itself.
 // It keeps series lists complete and in order, since newer books are missing from the model's memory.
-const HINT = /\b(series|sequel|prequel|trilogy|saga|instal?lment|stand-?alone|novella|short story|myster(y|ies)|book (\d+|one|two|three|four|five|six|seven|eight|nine|ten)|(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|final|next|latest) (book|novel|chapter|entry))\b/i, shop = new Map;
+const authors = new Map, HINT = /\b(series|sequel|prequel|trilogy|saga|instal?lment|stand-?alone|novella|short story|myster(y|ies)|book (\d+|one|two|three|four|five|six|seven|eight|nine|ten)|(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|final|next|latest) (book|novel|chapter|entry))\b/i, shop = new Map;
 async function stock(a, q) {
   const all = {}, now = day(), add = (t, sub, d, about) => { const k = head(t); d = String(d || '').slice(0, 10); if (!k || (d && d > now.slice(0, d.length))) return; const x = all[k] ||= {t: t.trim(), y: '', h: ''}; if (d && (!x.y || d.slice(0, 4) < x.y)) x.y = d.slice(0, 4);
     for (const s of [sub, ...tidy(about).split(/(?<=[.!?])\s+|\n/)]) if (s && HINT.test(s) && x.h.length < 160 && !x.h.includes(s.trim().slice(0, 30))) x.h += (x.h ? ' / ' : '') + s.trim().slice(0, 140) };
-  const g = s => get(`${G}?q=${encodeURIComponent(s)}&maxResults=40&printType=books&langRestrict=en&${K()}`).then(r => (r.items || []).map(x => x.volumeInfo).filter(v => /^en/.test(v.language || 'en') && by(v.authors, a)).forEach(v => add(v.title || '', v.subtitle, v.publishedDate, v.description)));
-  const slow = get(`${O}/search.json?author=${encodeURIComponent(a)}&limit=100&fields=title,author_name,first_publish_year,language`).then(r => (r.docs || []).filter(x => (!x.language || x.language.includes('eng')) && by(x.author_name, a) && x.author_name?.length < 5).forEach(x => add(x.title, '', x.first_publish_year))).catch(() => {});
-  const t = Date.now(); await Promise.allSettled(cfg.booksKey ? [g(`inauthor:"${a}"`), g(`"${q}" inauthor:"${a}"`)] : []); await Promise.race([slow, new Promise(r => setTimeout(r, Math.max(300, 1800 - (Date.now() - t))))]);
+  const pull = s => get(`${G}?q=${encodeURIComponent(s)}&maxResults=40&printType=books&langRestrict=en&${K()}`), g = p => p.then(r => (r.items || []).map(x => x.volumeInfo).filter(v => /^en/.test(v.language || 'en') && by(v.authors, a)).forEach(v => add(v.title || '', v.subtitle, v.publishedDate, v.description)));
+  const slow = (waiting > 2 ? Promise.reject() : polite()).then(() => get(`${O}/search.json?author=${encodeURIComponent(a)}&limit=100&fields=title,author_name,first_publish_year,language`)).then(r => (r.docs || []).filter(x => (!x.language || x.language.includes('eng')) && by(x.author_name, a) && x.author_name?.length < 5).forEach(x => add(x.title, '', x.first_publish_year))).catch(() => {});
+  const t = Date.now(); if (cfg.booksKey) { if (!authors.has(a)) { const p = pull(`inauthor:"${a}"`); authors.set(a, p); p.catch(() => authors.delete(a)) } await g(authors.get(a)).catch(() => {}); if (!all[head(q)]) await g(pull(`"${q}" inauthor:"${a}"`)).catch(() => {}) } await Promise.race([slow, new Promise(r => setTimeout(r, Math.max(300, 1800 - (Date.now() - t))))]);
   return () => Object.values(all).sort((p, q) => (p.y || '9') < (q.y || '9') ? -1 : 1).slice(0, 110);
 }
 async function listings(b) { const a = String(b.author || '').split(/ and |,|&/)[0].trim(), q = String(b.series || b.title).split(':')[0], k = norm(a) + '|' + norm(q); if (!a) return []; if (!shop.has(k)) { shop.set(k, stock(a, q)); if (shop.size > 60) shop.delete(shop.keys().next().value) } return (await shop.get(k))() }
-window.LOOKUP = {good, same, listings, quick, fromStore, spent, find: async (b, isbn = '') => {
+window.LOOKUP = {out, nicer, good, same, listings, quick, fromStore, spent, find: async (b, isbn = '') => {
   const slow = open(b, isbn), one = p => Promise.allSettled([p]).then(r => r[0]), [g] = await Promise.all([one(google(b, isbn))]), o = await one(Promise.race([slow, new Promise((_, n) => setTimeout(() => n(Error('slow')), g.value ? 5000 : 12000))])); if (g.status === 'rejected') console.error(g.reason);
   if (o.status === 'rejected' && !g.value) throw o.reason;
   const a = g.value || {}, z = o.value || {}, r = {title: String(z.title || a.title || '').slice(0, 300), author: String(z.author || a.author || '').slice(0, 200), pages: Math.min(9999, Math.max(0, Math.round(a.pages || z.pages || 0))), isbn: isbn || a.isbn || z.isbn || '', about: (a.about || '').length < 400 && (z.about || '').length > (a.about || '').length ? z.about : a.about || '', img: z.img || a.img || ''};
-  return r.title ? r : null;
+  if (r.title && g.status === 'rejected' && r.about.length < 150) r.partial = true; return r.title ? r : null;
 }};
 }
