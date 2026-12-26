@@ -1,15 +1,16 @@
 // Finds a book's ISBN, synopsis and cover online. The cover stays on the web: only its address is saved.
 {
 const cfg = window.SHELF_CONFIG || {}, G = 'https://www.googleapis.com/books/v1/volumes', O = 'https://openlibrary.org';
-// Google's free allowance is 1,000 lookups a day. Background work stops early so that scanning always has some left.
-const day = () => new Date().toISOString().slice(0, 10), spent = () => { try { const [d, n] = (localStorage.getItem('shelf-day') || '').split(' '); return d === day() ? +n : 0 } catch { return 0 } };
+// Google's free allowance is 1,000 lookups a day, counted from midnight in California. Synopses and series stop at KEEP, so the rest is only for scanning.
+const KEEP = 600, day = () => new Date().toISOString().slice(0, 10), gday = () => new Date().toLocaleDateString('en-CA', {timeZone: 'America/Los_Angeles'}), spent = () => { try { const [d, n] = (localStorage.getItem('shelf-day') || '').split(' '); return d === gday() ? +n : 0 } catch { return 0 } };
 // Google's day starts over at midnight in California. Once it says the day's lookups are gone, it isn't asked again until then.
 const nap = ms => new Promise(r => setTimeout(r, ms)), out = () => { try { return Date.now() < +localStorage.getItem('shelf-out') } catch { return false } };
 const usedUp = perDay => { let ms = 6e4; if (perDay) { const [h, m] = new Date().toLocaleTimeString('en-GB', {timeZone: 'America/Los_Angeles'}).split(':').map(Number); ms = (1440 - h * 60 - m + 5) * 6e4 } try { localStorage.setItem('shelf-out', Date.now() + ms) } catch {} };
 // Open Library blocks a visitor who asks too fast. Everything but a scan waits its turn there, and stays out of the way while books are being scanned.
 const SCAN = 5000, blocked = () => Date.now() < cool; let hot = 0, cool = 0, turn = Promise.resolve(), waiting = 0;
 const polite = () => { waiting++; return turn = turn.then(async () => { while (Date.now() < Math.max(hot, cool)) await nap(400); await nap(1100) }).finally(() => waiting--) };
-const get = async (u, ms = 9000) => { if (u.startsWith(G) && out()) throw Error('quota'); if (u.startsWith(G)) try { localStorage.setItem('shelf-day', day() + ' ' + (spent() + 1)) } catch {} const r = await fetch(u, {signal: AbortSignal.timeout(ms)}).catch(e => { if (ms === SCAN && u.startsWith(O)) cool = Date.now() + 9e4; throw e }); if (r.status === 429) { if (u.startsWith(G)) usedUp(/per day/i.test(await r.text().catch(() => ''))); else if (u.startsWith(O)) cool = Date.now() + 6e4 } if (!r.ok) throw Error('lookup ' + r.status); return r.json() };
+const low = () => out() || spent() >= KEEP;
+const get = async (u, ms = 9000, scan) => { if (u.startsWith(G) && (scan ? out() : low())) throw Error('quota'); if (u.startsWith(G)) try { localStorage.setItem('shelf-day', gday() + ' ' + (spent() + 1)) } catch {} const r = await fetch(u, {signal: AbortSignal.timeout(ms)}).catch(e => { if (ms === SCAN && u.startsWith(O)) cool = Date.now() + 9e4; throw e }); if (r.status === 429) { if (u.startsWith(G)) usedUp(/per day/i.test(await r.text().catch(() => ''))); else if (u.startsWith(O)) cool = Date.now() + 6e4 } if (!r.ok) throw Error('lookup ' + r.status); return r.json() };
 const norm = s => String(s || '').toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^(the|a|an) /, '');
 const good = s => { s = String(s || '').replace(/[^0-9X]/gi, '').toUpperCase(); if (s.length === 10 && [...s].reduce((t, c, i) => t + (c === 'X' ? 10 : +c) * (10 - i), 0) % 11 === 0) { s = '978' + s.slice(0, 9); return s + (10 - [...s].reduce((t, c, i) => t + c * (i % 2 ? 3 : 1), 0) % 10) % 10 }
   return s.length === 13 && !s.includes('X') && [...s].reduce((t, c, i) => t + c * (i % 2 ? 3 : 1), 0) % 10 === 0 ? s : '' };
@@ -19,7 +20,7 @@ const head = t => norm(String(t || '').split(/[:(]/)[0]), same = (a, b) => norm(
 const who = a => norm(String(a || '').split(/ and |,|&/)[0]).split(' ').pop(), by = (list, a) => !a || !list?.length || list.some(x => norm(x).split(' ').includes(who(a)));
 // Search results carry a shortened synopsis, so the full one is fetched from the book's own listing.
 const K = () => 'country=US&key=' + encodeURIComponent(cfg.booksKey), nums = v => v.industryIdentifiers?.map(x => x.identifier);
-const search = async q => ((await get(`${G}?q=${encodeURIComponent(q)}&maxResults=10&printType=books&${K()}`)).items || []).map(x => ({id: x.id, ...x.volumeInfo}));
+const search = async (q, scan) => ((await get(`${G}?q=${encodeURIComponent(q)}&maxResults=10&printType=books&${K()}`, 9000, scan)).items || []).map(x => ({id: x.id, ...x.volumeInfo}));
 const full = async v => { try { const d = (await get(`${G}/${encodeURIComponent(v.id)}?${K()}`)).volumeInfo || {}; return {...v, ...d, description: tidy(d.description).length >= tidy(v.description).length ? d.description : v.description} } catch (e) { console.error(e); return v } };
 async function google(b, isbn) {
   if (!cfg.booksKey) return null;
@@ -47,12 +48,16 @@ async function archive(isbn) {
   const r = await get(`https://archive.org/advancedsearch.php?q=${encodeURIComponent(`mediatype:texts AND isbn:(${isbn}${isbn.startsWith('978') ? ' OR ' + ten(isbn) : ''})`)}&fl%5B%5D=title&fl%5B%5D=creator&rows=5&output=json`, 7000), d = (r.response?.docs || []).find(x => x.creator && x.title); if (!d) return null;
   return {title: nicer(String([].concat(d.title)[0]).split(/ [:/;] /)[0]).slice(0, 300), author: person([].concat(d.creator)[0]).slice(0, 200), pages: 0, isbn, about: '', img: ''};
 }
+// Barcodes that were found once are remembered on this device, so they never cost a lookup again.
+const known = (() => { try { return JSON.parse(localStorage.getItem('shelf-isbn')) || {} } catch { return {} } })();
+const learn = (isbn, r) => { delete known[isbn]; known[isbn] = [r.title, r.author, r.pages || 0, r.img || '']; const k = Object.keys(known); if (k.length > 2000) for (const x of k.slice(0, 200)) delete known[x]; try { localStorage.setItem('shelf-isbn', JSON.stringify(known)) } catch {} return r };
 async function quick(isbn) {
+  if (known[isbn]) { const [title, author, pages, img] = known[isbn]; return {title, author, pages, img, isbn, about: '', part: true} }
   hot = Date.now() + 8000; let off = 0, got = false; const miss = e => { if (e?.message !== 'quota') off++; console.error(e); return null };
   const shut = blocked(), first = (shut ? Promise.resolve(null) : open({title: '', author: ''}, isbn, SCAN)).then(r => r && {...r, title: nicer(r.title)}).catch(miss), late = Promise.race([first, nap(900)]);
-  const second = late.then(r => r || got || !cfg.booksKey ? null : search('isbn:' + isbn).then(l => { const v = l.find(x => nums(x)?.some(n => good(n) === isbn)) || l[0]; return v?.title ? {title: v.title.slice(0, 300), author: (v.authors || []).slice(0, 3).join(' and ').slice(0, 200), pages: v.pageCount || 0, isbn, about: tidy(v.description), img: String(v.imageLinks?.thumbnail || '').replace(/^http:/, 'https:').replace('&edge=curl', '')} : null })).catch(miss);
+  const second = late.then(r => r || got || !cfg.booksKey ? null : search('isbn:' + isbn, true).then(l => { const v = l.find(x => nums(x)?.some(n => good(n) === isbn)) || l[0]; return v?.title ? {title: v.title.slice(0, 300), author: (v.authors || []).slice(0, 3).join(' and ').slice(0, 200), pages: v.pageCount || 0, isbn, about: tidy(v.description), img: String(v.imageLinks?.thumbnail || '').replace(/^http:/, 'https:').replace('&edge=curl', '')} : null })).catch(miss);
   const third = late.then(r => r || got ? null : apple(isbn)).catch(miss), fourth = late.then(r => r || got ? null : archive(isbn)).catch(miss), need = p => p.then(r => { if (!r) throw 0; return r });
-  try { return {...await Promise.any([need(first), need(second), need(third), need(fourth)]), part: true} } catch { if (off || shut || out()) throw Error(off || shut ? 'slow' : 'quota'); return null } finally { got = true; hot = Date.now() + 6000 }
+  try { return learn(isbn, {...await Promise.any([need(first), need(second), need(third), need(fourth)]), part: true}) } catch { if (off || shut || out()) throw Error(off || shut ? 'slow' : 'quota'); return null } finally { got = true; hot = Date.now() + 6000 }
 }
 // Older paperbacks carry the store's price code. Its publisher number and the small five-digit barcode beside it make up the ISBN.
 // Only publishers that used one ISBN prefix with their code are listed.
@@ -61,18 +66,18 @@ const fromStore = (code, add) => { let p = HOUSE[String(code).padStart(13, '0').
 // Everything on sale by this author, with the year each title first shows up and what its listing says about itself.
 // It keeps series lists complete and in order, since newer books are missing from the model's memory.
 const authors = new Map, HINT = /\b(series|sequel|prequel|trilogy|saga|instal?lment|stand-?alone|novella|short story|myster(y|ies)|book (\d+|one|two|three|four|five|six|seven|eight|nine|ten)|(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|final|next|latest) (book|novel|chapter|entry))\b/i, shop = new Map;
-async function stock(a, q) {
+async function stock(a, q, scan) {
   const all = {}, now = day(), add = (t, sub, d, about) => { const k = head(t); d = String(d || '').slice(0, 10); if (!k || (d && d > now.slice(0, d.length))) return; const x = all[k] ||= {t: t.trim(), y: '', h: ''}; if (d && (!x.y || d.slice(0, 4) < x.y)) x.y = d.slice(0, 4);
     for (const s of [sub, ...tidy(about).split(/(?<=[.!?])\s+|\n/)]) if (s && HINT.test(s) && x.h.length < 160 && !x.h.includes(s.trim().slice(0, 30))) x.h += (x.h ? ' / ' : '') + s.trim().slice(0, 140) };
-  const pull = s => get(`${G}?q=${encodeURIComponent(s)}&maxResults=40&printType=books&langRestrict=en&${K()}`), g = p => p.then(r => (r.items || []).map(x => x.volumeInfo).filter(v => /^en/.test(v.language || 'en') && by(v.authors, a)).forEach(v => add(v.title || '', v.subtitle, v.publishedDate, v.description)));
+  const pull = s => get(`${G}?q=${encodeURIComponent(s)}&maxResults=40&printType=books&langRestrict=en&${K()}`, 9000, scan), g = p => p.then(r => (r.items || []).map(x => x.volumeInfo).filter(v => /^en/.test(v.language || 'en') && by(v.authors, a)).forEach(v => add(v.title || '', v.subtitle, v.publishedDate, v.description)));
   const slow = (waiting > 2 ? Promise.reject() : polite()).then(() => get(`${O}/search.json?author=${encodeURIComponent(a)}&limit=100&fields=title,author_name,first_publish_year,language`)).then(r => (r.docs || []).filter(x => (!x.language || x.language.includes('eng')) && by(x.author_name, a) && x.author_name?.length < 5).forEach(x => add(x.title, '', x.first_publish_year))).catch(() => {});
   const t = Date.now(); if (cfg.booksKey) { if (!authors.has(a)) { const p = pull(`inauthor:"${a}"`); authors.set(a, p); p.catch(() => authors.delete(a)) } await g(authors.get(a)).catch(() => {}); if (!all[head(q)]) await g(pull(`"${q}" inauthor:"${a}"`)).catch(() => {}) } await Promise.race([slow, new Promise(r => setTimeout(r, Math.max(300, 1800 - (Date.now() - t))))]);
   return () => Object.values(all).sort((p, q) => (p.y || '9') < (q.y || '9') ? -1 : 1).slice(0, 110);
 }
-async function listings(b) { const a = String(b.author || '').split(/ and |,|&/)[0].trim(), q = String(b.series || b.title).split(':')[0], k = norm(a) + '|' + norm(q); if (!a) return []; if (!shop.has(k)) { shop.set(k, stock(a, q)); if (shop.size > 60) shop.delete(shop.keys().next().value) } return (await shop.get(k))() }
-window.LOOKUP = {blocked, out, nicer, good, same, listings, quick, fromStore, spent, find: async (b, isbn = '') => {
+async function listings(b, scan) { const a = String(b.author || '').split(/ and |,|&/)[0].trim(), q = String(b.series || b.title).split(':')[0], k = norm(a) + '|' + norm(q); if (!a) return []; if (!shop.has(k)) { shop.set(k, stock(a, q, scan)); if (shop.size > 60) shop.delete(shop.keys().next().value) } return (await shop.get(k))() }
+window.LOOKUP = {low, blocked, out, nicer, good, same, listings, quick, fromStore, spent, find: async (b, isbn = '') => {
   const slow = open(b, isbn), one = p => Promise.allSettled([p]).then(r => r[0]), [g] = await Promise.all([one(google(b, isbn))]), o = await one(Promise.race([slow, new Promise((_, n) => setTimeout(() => n(Error('slow')), g.value ? 5000 : 12000))])); if (g.status === 'rejected') console.error(g.reason);
-  if (o.status === 'rejected' && !g.value) throw o.reason;
+  if (o.status === 'rejected' && !g.value) throw o.reason; if (g.status === 'rejected' && !o.value) throw g.reason;
   const a = g.value || {}, z = o.value || {}, r = {title: String(z.title || a.title || '').slice(0, 300), author: String(z.author || a.author || '').slice(0, 200), pages: Math.min(9999, Math.max(0, Math.round(a.pages || z.pages || 0))), isbn: isbn || a.isbn || z.isbn || '', about: (a.about || '').length < 400 && (z.about || '').length > (a.about || '').length ? z.about : a.about || '', img: z.img || a.img || ''};
   if (r.title && g.status === 'rejected' && r.about.length < 150) r.partial = true; return r.title ? r : null;
 }};
