@@ -13,7 +13,7 @@
 :root{color-scheme:light dark;--wall:light-dark(#a9dfe8,#12323b);--ink:light-dark(#33101f,#fdeef2);--c:#c22a58;--b:#8f1b3f;--e:#e2527c;--sun:#ffd23f;--dark:#33101f;--paper:light-dark(#fff,#2a121c);--line:light-dark(#d9b9c4,#6b3a4c);--soft:light-dark(#74485a,#d6b1be)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 body{--case:light-dark(var(--c),color-mix(in srgb,var(--c) 62%,#000));--back:light-dark(var(--b),color-mix(in srgb,var(--b) 50%,#000));--edge:light-dark(var(--e),color-mix(in srgb,var(--e) 72%,#000))}
-body[data-s=want]{--c:#1f7f99;--b:#13566a;--e:#4fb0c9}body[data-s=have]{--c:#3d5686;--b:#26375c;--e:#7089bb}body[data-s=reading]{--c:#d9531e;--b:#9c3710;--e:#f58350}body[data-s=sell]{--c:#17877a;--b:#0c574f;--e:#46b5a7}body[data-s=dnf]{--c:#7d5f52;--b:#523b31;--e:#a98877}body[data-s=foryou]{--c:#c2447e;--b:#7d2450;--e:#e57fab}body[data-s=stats]{--c:#1f7f99;--b:#13566a;--e:#4fb0c9}body[data-s=read]{--c:#7a3f97;--b:#51256a;--e:#a56cc2}
+body[data-s=want]{--c:#1f7f99;--b:#13566a;--e:#4fb0c9}body[data-s=have]{--c:#3d5686;--b:#26375c;--e:#7089bb}body[data-s=reading]{--c:#d9531e;--b:#9c3710;--e:#f58350}body[data-s=sell]{--c:#17877a;--b:#0c574f;--e:#46b5a7}body[data-s=gone]{--c:#5f6b78;--b:#3a434d;--e:#8f9cab}body[data-s=dnf]{--c:#7d5f52;--b:#523b31;--e:#a98877}body[data-s=foryou]{--c:#c2447e;--b:#7d2450;--e:#e57fab}body[data-s=stats]{--c:#1f7f99;--b:#13566a;--e:#4fb0c9}body[data-s=read]{--c:#7a3f97;--b:#51256a;--e:#a56cc2}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--back);color:var(--ink);font:16px/1.5 "Nunito Sans",system-ui,sans-serif;overflow-x:clip;min-height:100vh}
 h1,h2{font-family:Fraunces,Georgia,serif;line-height:1.05;margin:0}
@@ -137,9 +137,11 @@ main{background:var(--back);padding-bottom:60px;color:#fff}
 .sp b{font-family:Fraunces,Georgia,serif;font-weight:600;line-height:1.1;flex:none}.sp b u{display:block;text-decoration:none;white-space:nowrap}
 .sp i{font:700 12px/1 "Nunito Sans",sans-serif;flex:none;white-space:nowrap}
 .list{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:8px}
-.list button{width:100%;display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:14px;align-items:center;text-align:left;border:0;border-radius:12px;background:var(--paper);padding:8px 14px 8px 8px}
+.list button{width:100%;display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:14px;align-items:center;text-align:left;border:0;border-radius:12px;background:var(--paper);color:var(--ink);padding:8px 14px 8px 8px}
 .list .th{width:44px;height:66px;position:relative;overflow:hidden;border-radius:3px}.list .th .cv{transform:scale(.449);transform-origin:0 0;box-shadow:none}
-.list strong{display:block;font:600 18px/1.2 Fraunces,Georgia,serif;overflow-wrap:anywhere}.list small{font-size:14px;color:var(--soft)}.list em{font-style:normal;font-weight:700;font-size:14px;text-align:right}
+.list strong{display:block;font:600 18px/1.2 Fraunces,Georgia,serif;overflow-wrap:anywhere}.list small{font-size:14px;color:var(--soft)}.list em{font-style:normal;font-weight:700;font-size:14px;text-align:right}.list .gone small{display:inline-block;background:#5f6b78;color:#fff;border-radius:8px;padding:1px 8px;margin-top:3px}#found{margin:14px 0 0;font-weight:700}#found:empty{display:none}
+.ver{padding:16px;margin-top:4px}.ver strong{display:block;font:600 23px/1.15 Fraunces,Georgia,serif}.ver span{display:block;margin-top:4px}.ver div{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:14px}.ver .plain{border-color:currentColor}.ver.new{background:light-dark(#d6f2e4,#12402f)}.ver.want{background:light-dark(#d7eff6,#12404e)}
+.ck{display:flex;gap:10px;align-items:center;font-weight:700;min-height:44px}.ck input{width:22px;height:22px;accent-color:#c22a58;flex:none;margin:0}#fb{border-left:4px solid var(--c);padding-left:14px;margin:12px 0 16px}#fb p{margin:0 0 4px}@media(max-width:480px){.wd{display:none}}
 .sp em{font:700 13px/18px "Nunito Sans",sans-serif;writing-mode:horizontal-tb;flex:none;min-width:18px;height:18px;padding:0 3px;border-radius:9px;background:var(--ci);color:var(--cb);text-align:center;z-index:1}
 main nav{display:flex;gap:4px;margin-top:20px;border-bottom:3px solid var(--edge)}main nav button{border:0;border-radius:12px 12px 0 0;background:none;color:#fff;font:600 19px/1.1 Fraunces,Georgia,serif;padding:12px clamp(10px,3vw,24px)}main nav [aria-current=true]{background:var(--edge);color:light-dark(#1d0d14,#fff)}
 .pan{background:var(--paper);color:var(--ink);border-radius:16px;padding:22px clamp(16px,3vw,30px);margin-top:20px}.pan h2{font-size:28px;font-weight:600}.pan h3{font:600 20px/1.15 Fraunces,Georgia,serif;margin:0 0 8px}.pan p{margin:8px 0}
@@ -159,16 +161,16 @@ main nav{display:flex;gap:4px;margin-top:20px;border-bottom:3px solid var(--edge
 </style>
 <main><div class="in">
  <p id="pre" hidden><strong>Preview with sample books.</strong> Real covers, full synopses and the login appear on your own site. <button class="text" id="clear">Clear the samples</button></p>
- <nav aria-label="Main"><button id="n-shelf" aria-current="true">Shelf</button><button id="n-foryou" aria-current="false">For you</button><button id="n-stats" aria-current="false">Stats and goals</button></nav>
+ <nav aria-label="Main"><button id="n-shelf" aria-current="true">Shelf</button><button id="n-foryou" aria-current="false">Recommended</button><button id="n-stats" aria-current="false">Stats<span class="wd"> and goals</span></button></nav>
  <div id="v-shelf">
  <div class="tabs" id="tabs" role="group" aria-label="Bookshelf"></div>
  <div class="tools"><div class="seg" id="view" role="group" aria-label="View"><button data-v="spines">Spines</button><button data-v="covers">Covers</button><button data-v="list">List</button></div>
-  <label class="vh" for="q">Search your books</label><input id="q" type="search" placeholder="Search books and notes">
+  <label class="vh" for="q">Search your books</label><input id="q" type="search" placeholder="Search every book">
   <label class="vh" for="so">Sort by</label><select id="so"><option value="new">Newest first</option><option value="title">By title</option><option value="author">By author</option></select></div>
  <p id="drip" role="status" hidden style="margin:10px 0 0"></p>
  <p id="key" hidden><i></i>A bookmark means you’re reading it now</p>
- <div id="shelf"></div><p style="margin:26px 0 0">Coming from another reading app? <button class="text" id="imp">Bring in your history</button></p></div>
- <div id="v-foryou" hidden><section class="pan"><h2>Picked for you</h2><p id="fn" role="status"></p><button class="go" id="fgo">Find books for me</button><div id="fp"></div></section>
+ <p id="found" role="status" hidden></p><div id="shelf"></div><p style="margin:26px 0 0">Coming from another reading app? <button class="text" id="imp">Bring in your history</button></p></div>
+ <div id="v-foryou" hidden><section class="pan"><h2>Recommended reads</h2><div id="fb" hidden></div><p id="fn" role="status"></p><button class="go" id="fgo">Find books for me</button><div id="fp"></div></section>
   <section class="pan"><h2>Finish your series</h2><div id="fs"></div></section></div>
  <div id="v-stats" hidden><section class="pan" id="goal"><h2 id="g-h"></h2><p id="g-s"></p><div id="g-b" aria-hidden="true"></div><div id="g-x"></div>
    <details><summary>Set your goals</summary><form id="g-f"><label class="f">Books a year<input id="g-books" type="number" min="0" max="999" inputmode="numeric"></label><label class="f" id="g-pw" hidden>Pages a year<input id="g-pages" type="number" min="0" max="99999" inputmode="numeric"></label><label class="f">Books a month<input id="g-month" type="number" min="0" max="99" inputmode="numeric"></label><label style="display:flex;gap:10px;align-items:center;min-height:44px;font-weight:700;grid-column:1/-1;order:-1"><input type="checkbox" id="g-track" style="width:22px;height:22px;accent-color:#c22a58">Count pages too</label><button class="go">Save goals</button></form></details></section>
@@ -206,9 +208,9 @@ dialog #toast{bottom:auto;top:14px}#toast button{background:none;border:0;color:
 <dialog id="add" aria-labelledby="addT"><button class="x" data-close aria-label="Close">×</button><h2 id="addT" tabindex="-1" autofocus style="outline:0;box-shadow:none">Add a book</h2>
  <div class="two"><div id="pv"></div><div><div id="busy"><p id="busyT" style="margin-top:0"></p><div class="wait"></div></div>
   <form id="af"><p class="note" id="an" hidden></p><label class="f">Title<input id="at" required maxlength="300" autocomplete="off"></label><label class="f">Author<input id="aa" maxlength="200" autocomplete="off"></label></form></div></div>
- <div id="rest"><p class="note" id="dup" hidden></p>
+ <div id="rest"><div class="note" id="dup" role="status" hidden></div><div id="more">
   <fieldset><legend>Which is it?</legend><div class="opts" id="as"></div></fieldset>
-  <fieldset id="al" hidden><legend>Did you like it?</legend><div class="opts" id="alo"></div><label class="f" style="margin-top:12px"><span id="afl"></span><input type="date" id="af2"></label></fieldset>
+  <fieldset id="al" hidden><legend>Did you like it?</legend><div class="opts" id="alo"></div><label class="f" style="margin-top:12px"><span id="afl"></span><input type="date" id="af2"></label><label class="ck"><input type="checkbox" id="ag">I don’t have this one anymore</label></fieldset></div>
   <button class="go wide" id="save" form="af">Put it on the shelf</button></div>
 </dialog>
 <dialog id="book" aria-labelledby="bT"><button class="x" data-close aria-label="Close">×</button><h2 id="bT" tabindex="-1" autofocus style="outline:0;box-shadow:none"></h2>
@@ -220,7 +222,7 @@ dialog #toast{bottom:auto;top:14px}#toast button{background:none;border:0;color:
  <section id="ser" hidden><h3 id="serT"></h3><p id="serN" role="status"></p><ol id="serL"></ol><button class="plain" id="serF">Find the rest of the series</button></section>
  <fieldset id="bl"><legend>Did you like it?</legend><div class="opts" id="blo"></div></fieldset>
  <fieldset><legend>Status</legend><div class="opts" id="bo"></div></fieldset>
- <fieldset id="ba2"><legend>What’s next for this copy?</legend><div class="opts" id="bao"></div></fieldset>
+ <fieldset id="ba2"><legend>Do you still have it?</legend><div class="opts" id="bao"></div></fieldset>
  <label class="f">Notes (optional)<textarea id="bn" maxlength="20000" placeholder="Favorite parts, thoughts, who to lend it to"></textarea></label>
  <details><summary>Edit dates, series and details</summary><div class="dates"><label class="f">Started<input type="date" id="b1"></label><label class="f"><span id="b2l">Finished</span><input type="date" id="b2"></label></div><div class="dates"><label class="f">Series<input id="bx" maxlength="120"></label><label class="f">Number in series<input id="bm" type="number" min="0" max="999" step="any" inputmode="decimal"></label><label class="f">Pages<input id="bp" type="number" min="0" max="9999" inputmode="numeric"></label><label class="f">Genre<select id="bg" class="in2"></select></label></div><label class="f">Title<input id="bt" maxlength="300"></label><label class="f">Author<input id="ba" maxlength="200"></label></details>
  <div class="foot"><button class="plain" id="del">Remove book</button><button class="go" data-close>Done</button></div>
@@ -234,7 +236,7 @@ dialog #toast{bottom:auto;top:14px}#toast button{background:none;border:0;color:
   <label id="imlw" style="display:flex;gap:10px;align-items:center;min-height:44px;font-weight:700"><input type="checkbox" id="iml" checked style="width:22px;height:22px;accent-color:#c22a58">Turn star ratings into likes</label><p id="imn" style="font-size:15px;margin-top:0"></p>
   <details id="imm"><summary>Check the columns</summary><div class="dates" id="imx"></div></details>
   <button class="go wide" id="img"></button><button class="text" id="imb">Choose a different file</button></div></dialog>
-<dialog id="scan" aria-labelledby="scT"><button class="x" data-close aria-label="Close">×</button><h2 id="scT" tabindex="-1" autofocus style="outline:0;box-shadow:none">Scan a barcode</h2><div id="cambox"><video id="sv" playsinline muted></video></div><p id="sm" role="status"></p>
+<dialog id="scan" aria-labelledby="scT"><button class="x" data-close aria-label="Close">×</button><h2 id="scT" tabindex="-1" autofocus style="outline:0;box-shadow:none">Scan a barcode</h2><p style="margin-top:0">In a store? Scan it to see if you’ve had it before.</p><div id="cambox"><video id="sv" playsinline muted></video></div><p id="sm" role="status"></p>
  <button class="plain" id="sp">Use a photo</button><input type="file" id="sf" accept="image/*" hidden>
  <form id="si" style="display:flex;gap:8px;align-items:end;margin-top:14px"><label class="f" style="flex:1;margin:0">Or type the ISBN<input id="sn" inputmode="numeric" maxlength="20" autocomplete="off" required></label><button class="go">Look up</button></form></dialog>
 <dialog id="acct" aria-labelledby="acT"><button class="x" data-close aria-label="Close">×</button><h2 id="acT">Account</h2><p>Signed in as <strong id="p-mail"></strong></p><p id="p-msg" role="status" style="font-weight:700"></p>
