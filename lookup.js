@@ -39,8 +39,8 @@ async function quick(isbn) {
 }
 // Older paperbacks carry the store's price code. Its publisher number and the small five-digit barcode beside it make up the ISBN.
 // Only publishers that used one ISBN prefix with their code are listed.
-const HOUSE = {'071831': '0425', '070999': '0345', '076783': '0553', '071162': '0451', '071152': '0515', '072742': '0441', '070993': '0446', '076814': '0449', '071009': '0440', '071001': '0380', '014794': '08041'};
-const fromStore = (code, add) => { const p = HOUSE[String(code).padStart(13, '0').slice(1, 7)]; if (!p || !/^\d{5}$/.test(add)) return ''; const s = p + add.slice(p.length - 4), c = (11 - [...s].reduce((t, x, i) => t + x * (10 - i), 0) % 11) % 11; return good(s + (c === 10 ? 'X' : c)) };
+const HOUSE = {'071831': '0425', '070999': '0345', '076783': '0553', '071162': '0451', '071152': '0515', '072742': '0441', '070993': '0446', '076814': '0449', '071009': '0440', '071001': '0380', '014794': '08041', '777506': '0778'};
+const fromStore = (code, add) => { let p = HOUSE[String(code).padStart(13, '0').slice(1, 7)]; if (p === '0778' && /^66/.test(add)) p = '1551'; if (!p || !/^\d{5}$/.test(add)) return ''; const s = p + add.slice(p.length - 4), c = (11 - [...s].reduce((t, x, i) => t + x * (10 - i), 0) % 11) % 11; return good(s + (c === 10 ? 'X' : c)) };
 // Everything on sale by this author, with the year each title first shows up and what its listing says about itself.
 // It keeps series lists complete and in order, since newer books are missing from the model's memory.
 const HINT = /\b(series|sequel|prequel|trilogy|saga|instal?lment|stand-?alone|novella|short story|myster(y|ies)|book (\d+|one|two|three|four|five|six|seven|eight|nine|ten)|(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|final|next|latest) (book|novel|chapter|entry))\b/i, shop = new Map;
