@@ -2,12 +2,14 @@
 {
 const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), LIB = window.LIB;
 const NAME = {want: 'I want it', have: 'I have it', reading: 'I’m reading it', read: 'I’ve read it', dnf: 'I didn’t finish it'}, DONE = s => s === 'read' || s === 'dnf', KEYS = Object.keys(NAME);
-const NEXT = {keep: 'Keep it', sell: 'Sell it', gone: 'Sold it', back: 'It was borrowed'};
-const EMPTY = {sell: 'Nothing waiting to be sold.', all: 'Your shelf is ready. Snap a cover to add the first book.', want: 'Spotted something good? Snap it in the store and save it here.', have: 'Books you own and haven’t started yet.', reading: 'Nothing open right now. Tap a book and press Start reading.', read: 'Finished books land here.', dnf: 'Nothing here. Not every book deserves an ending.'};
+const NEXT = {keep: 'Keep it', sell: 'Sell it', gone: 'Sold it', gave: 'Gave it away', back: 'It was borrowed', out: 'Don’t have it now'};
+// Books that have left the house go to their own shelf, out of the way. Search and the barcode check still know them.
+const HAD = s => s === 'have' || DONE(s), GONE = b => HAD(b.status) && ['gone', 'gave', 'back', 'out'].includes(b.after), LEFT = {gone: 'Sold', gave: 'Gave away', back: 'Borrowed', out: 'Gone'};
+const EMPTY = {gone: 'Nothing has left the shelf yet.', sell: 'Nothing waiting to be sold.', all: 'Your shelf is ready. Snap a cover to add the first book.', want: 'Spotted something good? Snap it in the store and save it here.', have: 'Books you own and haven’t started yet.', reading: 'Nothing open right now. Tap a book and press Start reading.', read: 'Finished books land here.', dnf: 'Nothing here. Not every book deserves an ending.'};
 const PAL = [['#ffd23f', '#33101f'], ['#1f6f86', '#ffffff'], ['#f2603c', '#2a0a05'], ['#fff6ea', '#8f1b3f'], ['#26364f', '#ffd23f'], ['#f7a8bf', '#4c1024'], ['#7ed0c2', '#10322d'], ['#5a2f73', '#ffe3a8']];
 const today = () => { const d = new Date; return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') };
 const nice = s => { const [y, m, d] = s.split('-'); return new Date(y, m - 1, d).toLocaleDateString(undefined, {month: 'short', day: 'numeric', year: 'numeric'}) };
-const norm = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^(the|a|an) /, '');
+const norm = s => String(s || '').toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^(the|a|an) /, '');
 const last = a => String(a || '').split(/ and |,|&/)[0].trim().split(' ').pop();
 const hash = t => { let h = 7; for (const c of String(t)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h };
 const up = 'M7 10v11H3V10zM9 21V10l4-8c2 0 3 1 3 3l-1 4h5c1.500 0 2 1 2 2l-2 8c0 1-1 2-2 2z', thumb = d => `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"${d ? ' style="transform:rotate(180deg)"' : ''}><path d="${up}"/></svg>`;
@@ -33,7 +35,7 @@ function spine(b) {
 }
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v) } catch {} };
 let page = 'shelf', books = [], ready = false, cur = null, tone = {}, job = 0, toastDo = null, tT, tab = store('shelf-tab') || 'all', view = store('shelf-view') || 'spines';
-if (!NAME[tab] && tab !== 'sell') tab = 'all'; if (!['spines', 'covers', 'list'].includes(view)) view = 'spines';
+if (!NAME[tab] && tab !== 'sell' && tab !== 'gone') tab = 'all'; if (!['spines', 'covers', 'list'].includes(view)) view = 'spines';
 function toast(t, label, f) { clearTimeout(tT); toastDo = f; $('tt').textContent = t; $('tu').textContent = label || ''; $('tu').hidden = !f; const d = document.querySelector('dialog[open]'); (d || document.body).append($('toast')); $('toast').hidden = false; tT = setTimeout(() => $('toast').hidden = true, d ? 4500 : 7000) }
 window.SHELF_SAY = t => toast(t);
 $('tu').onclick = () => { $('toast').hidden = true; toastDo?.() };
@@ -44,16 +46,18 @@ function arrange(l, so) {
   const v = Object.values(g).map(x => (x.sort((p, q) => (p.num || 999) - (q.num || 999) || (p.added || 0) - (q.added || 0)), {x, new: Math.max(...x.map(b => b.added || 0)), title: norm(x[0].series || x[0].title), author: norm(last(x[0].author))}));
   return v.sort((p, q) => so === 'new' ? q.new - p.new : so === 'author' ? p.author.localeCompare(q.author) || p.title.localeCompare(q.title) : p.title.localeCompare(q.title)).flatMap(o => o.x);
 }
+// Search looks through every book there has ever been: all the words, in any order, or the ISBN.
+const fold = s => norm(String(s || '').replace(/['’‘]/g, '')), seek = (b, q) => { const t = fold([b.title, b.author, b.notes, b.series, b.genre, b.isbn].join(' ')); return q.split(' ').every(w => t.includes(w)) || (q.length > 8 && b.isbn && window.LOOKUP.good(q) === b.isbn) };
 function draw() {
-  const on = (b, k) => k === 'all' || (k === 'sell' ? DONE(b.status) && b.after === 'sell' : b.status === k), n = k => books.filter(b => on(b, k)).length;
-  if (tab === 'sell' && !n('sell') && ready) tab = 'read';
+  const on = (b, k) => k === 'gone' ? GONE(b) : !GONE(b) && (k === 'all' || (k === 'sell' ? HAD(b.status) && b.after === 'sell' : b.status === k)), n = k => books.filter(b => on(b, k)).length;
+  if ((tab === 'sell' || tab === 'gone') && !n(tab) && ready) tab = 'all'; const q = fold($('q').value);
   document.body.dataset.s = page === 'shelf' ? tab : page;
-  $('tabs').innerHTML = ['all', ...KEYS.filter(k => k !== 'dnf' || n('dnf') || tab === 'dnf'), ...(n('sell') ? ['sell'] : [])].map(k => `<button data-k="${k}" id="tab-${k}" aria-pressed="${k === tab}">${{all: 'All together', sell: 'To sell'}[k] || NAME[k]} ${n(k)}</button>`).join('');
+  $('tabs').innerHTML = ['all', ...KEYS.filter(k => k !== 'dnf' || n('dnf') || tab === 'dnf'), ...['sell', 'gone'].filter(n)].map(k => `<button data-k="${k}" id="tab-${k}" aria-pressed="${!q && k === tab}">${{all: 'All together', sell: 'To sell', gone: 'Gone'}[k] || NAME[k]} ${n(k)}</button>`).join('');
   $('view').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === view));
-  const q = norm($('q').value), so = $('so').value, l = arrange(books.filter(b => on(b, tab) && (!q || norm([b.title, b.author, b.notes, b.series, b.genre].join(' ')).includes(q))), so);
-  const none = `<p class="none">${!ready ? 'Opening your shelf…' : q ? 'No books match that search.' : EMPTY[tab]}</p>`, tag = b => esc(b.title + (b.author ? ' by ' + b.author : '') + ', ' + NAME[b.status]);
-  $('key').hidden = view === 'list' || tab === 'reading' || !l.some(b => b.status === 'reading');
-  $('shelf').innerHTML = view === 'list' && l.length ? `<ul class="list">${l.map(b => `<li><button data-id="${esc(b.id)}"><span class="th">${cover(b)}</span><span><strong>${esc(b.title)}</strong><small>${esc(b.author)}${b.series ? `<br>${esc(b.series)}${b.num ? ', book ' + esc(b.num) : ''}` : ''}</small></span><em>${NAME[b.status]}${DONE(b.status) && (b.liked || b.after) ? `<br><small>${[{yes: 'Liked it', no: 'Not for me'}[b.liked], {sell: 'To sell', gone: 'Sold', keep: 'Keeping', back: 'Borrowed'}[b.after]].filter(Boolean).join(', ')}</small>` : ''}</em></button></li>`).join('')}</ul>`
+  const so = $('so').value, l = arrange(books.filter(b => q ? seek(b, q) : on(b, tab)), so), flat = view === 'list' || !!q; $('found').hidden = !q; if (q) $('found').textContent = l.length ? `${l.length} ${l.length === 1 ? 'match' : 'matches'} across every shelf, including books that are gone.` : '';
+  const none = `<p class="none">${!ready ? 'Opening your shelf…' : q ? 'No match on any shelf, including books that are gone.' : EMPTY[tab]}</p>`, tag = b => esc(b.title + (b.author ? ' by ' + b.author : '') + ', ' + NAME[b.status]);
+  $('key').hidden = flat || tab === 'reading' || !l.some(b => b.status === 'reading');
+  $('shelf').innerHTML = flat && l.length ? `<ul class="list">${l.map(b => `<li><button data-id="${esc(b.id)}"><span class="th">${cover(b)}</span><span><strong>${esc(b.title)}</strong><small>${esc(b.author)}${b.series ? `<br>${esc(b.series)}${b.num ? ', book ' + esc(b.num) : ''}` : ''}</small></span><em${GONE(b) ? ' class="gone"' : ''}>${GONE(b) && b.status === 'have' ? 'Not read' : NAME[b.status]}${HAD(b.status) && (b.liked || b.after) ? `<br><small>${[DONE(b.status) && {yes: 'Liked it', no: 'Not for me'}[b.liked], {sell: 'To sell', keep: 'Keeping', ...LEFT}[b.after]].filter(Boolean).join(', ')}</small>` : ''}</em></button></li>`).join('')}</ul>`
     : `<div class="row ${view === 'covers' ? 'covers' : 'spines'}">${l.map(b => `<button class="bk${b.status === 'reading' ? ' rib' : ''}" data-id="${esc(b.id)}" aria-label="${tag(b)}" title="${esc(b.title)}">${view === 'covers' ? cover(b) + (b.liked === 'yes' ? heart : '') : spine(b)}</button>`).join('') || none}</div>`;
   $('sum').textContent = books.length ? window.SHELF.headline() : 'Snap a cover and it goes on the shelf.';
   if (page !== 'shelf') window.SHELF.page(page);
@@ -61,7 +65,7 @@ function draw() {
 const go = p => { page = p; for (const k of ['shelf', 'foryou', 'stats']) { $('v-' + k).hidden = k !== p; $('n-' + k).setAttribute('aria-current', k === p) } draw() };
 for (const k of ['shelf', 'foryou', 'stats']) $('n-' + k).onclick = () => go(k);
 $('q').oninput = $('so').onchange = draw;
-$('tabs').onclick = e => { const b = e.target.closest('button'); if (b) { tab = b.dataset.k; store('shelf-tab', tab); draw(); $('tab-' + tab).focus() } };
+$('tabs').onclick = e => { const b = e.target.closest('button'); if (b) { tab = b.dataset.k; $('q').value = ''; store('shelf-tab', tab); draw(); $('tab-' + tab).focus() } };
 $('view').onclick = e => { const b = e.target.closest('button'); if (b) { view = b.dataset.v; store('shelf-view', view); draw() } };
 $('shelf').onclick = e => { const b = e.target.closest('[data-id]'); if (b) openBook(b.dataset.id) };
 
@@ -128,7 +132,7 @@ function seriesList(b) {
   const mine = books.filter(x => norm(x.series) === norm(b.series)), mates = mine.map(x => x.mates || []).sort((p, q) => q.length - p.length)[0] || [], l = mates.map(m => ({...m, b: inSeries(b, m)}));
   for (const x of mine) if (!l.some(m => m.b?.id === x.id)) l.push({n: x.num, t: x.title, a: x.author, b: x}); l.sort((p, q) => (p.n || 999) - (q.n || 999));
   const have = l.filter(m => m.b).length; $('serT').textContent = b.series; $('serN').textContent = sorting[b.id] ? 'Checking for every book in the series…' : mates.length ? (have === l.length ? `All ${l.length} are on your shelf.` : `${have} of ${l.length} on your shelf.`) : 'The rest of this series hasn’t been looked up.'; $('serF').hidden = !!sorting[b.id]; $('serF').textContent = mates.length ? 'Check for newer books' : 'Find the rest of the series';
-  $('serL').innerHTML = l.map((m, i) => `<li${m.b?.id === b.id ? ' class="me"' : ''}><em>${m.n || '–'}</em>${m.b && m.b.id !== b.id ? `<button class="text" data-open="${esc(m.b.id)}">${esc(m.t)}</button>` : `<span>${esc(m.t)}</span>`}${m.b ? `<small>${m.b.id === b.id ? 'This book' : NAME[m.b.status]}</small>` : `<button class="plain" data-add="${i}" aria-label="Add ${esc(m.t)} to I want it">I want it</button>`}</li>`).join(''); $('serL').list = l; $('serL').mates = mates;
+  $('serL').innerHTML = l.map((m, i) => `<li${m.b?.id === b.id ? ' class="me"' : ''}><em>${m.n || '–'}</em>${m.b && m.b.id !== b.id ? `<button class="text" data-open="${esc(m.b.id)}">${esc(m.t)}</button>` : `<span>${esc(m.t)}</span>`}${m.b ? `<small>${m.b.id === b.id ? 'This book' : GONE(m.b) ? (m.b.status === 'have' ? 'Had it, gone' : 'Had it, read it') : NAME[m.b.status]}</small>` : `<button class="plain" data-add="${i}" aria-label="Add ${esc(m.t)} to I want it">I want it</button>`}</li>`).join(''); $('serL').list = l; $('serL').mates = mates;
 }
 $('serL').onclick = e => { const o = e.target.closest('[data-open]'), d = e.target.closest('[data-add]'), b = find(); if (o) return openBook(o.dataset.open); if (!d || !b) return; const m = $('serL').list[d.dataset.add]; d.disabled = true;
   put({title: m.t, author: m.a || b.author, status: 'want', series: b.series, num: m.n || 0, mates: $('serL').mates, genre: b.genre || '', sorted: true}); toast(`Added “${m.t}” to ${NAME.want}.`) };
@@ -145,20 +149,20 @@ const flush = () => { clearTimeout(nT); if (dirty && cur) { dirty = false; chang
 function fill(b) {
   $('bT').textContent = b.title; $('bc').innerHTML = cover(b); info(b); seriesList(b);
   $('bs').textContent = (b.author ? 'by ' + b.author + '. ' : '') + (b.status === 'reading' && b.started ? 'Started ' + nice(b.started) + '.' : b.status === 'read' && b.finished ? 'Finished ' + nice(b.finished) + '.' : b.status === 'dnf' && b.finished ? 'Stopped ' + nice(b.finished) + '.' : '');
-  $('next').textContent = {want: 'I got it', have: 'Start reading', reading: 'I finished it', read: 'Read it again', dnf: 'Give it another try'}[b.status]; $('stop').hidden = b.status !== 'reading'; $('b2l').textContent = b.status === 'dnf' ? 'Stopped' : 'Finished';
+  $('next').textContent = {want: 'I got it', have: 'Start reading', reading: 'I finished it', read: 'Read it again', dnf: 'Give it another try'}[b.status]; if (GONE(b)) $('next').textContent = 'I have it again'; $('stop').hidden = b.status !== 'reading'; $('b2l').textContent = b.status === 'dnf' ? 'Stopped' : 'Finished';
   if ($('bo').dataset.for !== b.id + b.status) { $('bo').innerHTML = radios('bst', b.status); $('bo').dataset.for = b.id + b.status }
   if ($('blo').dataset.for !== b.id + b.liked) { $('blo').innerHTML = likes('bli', b.liked); $('blo').dataset.for = b.id + b.liked }
-  $('bl').hidden = $('ba2').hidden = !DONE(b.status); $('bao').querySelectorAll('input').forEach(i => i.checked = i.value === b.after); $('bse').textContent = [b.series && (b.num ? `Book ${b.num} of ${b.series}` : `Part of ${b.series}`), b.pages && b.pages + ' pages', b.genre].filter(Boolean).join(' · '); $('bx').value = b.series || ''; $('bm').value = b.num || ''; $('bp').value = b.pages || ''; $('bg').value = b.genre || ''; $('b1').value = b.started || ''; $('b2').value = b.finished || '';
+  $('bl').hidden = !DONE(b.status); $('ba2').hidden = !HAD(b.status); $('bao').querySelectorAll('input').forEach(i => i.checked = i.value === b.after); $('bse').textContent = [b.series && (b.num ? `Book ${b.num} of ${b.series}` : `Part of ${b.series}`), b.pages && b.pages + ' pages', b.genre].filter(Boolean).join(' · '); $('bx').value = b.series || ''; $('bm').value = b.num || ''; $('bp').value = b.pages || ''; $('bg').value = b.genre || ''; $('b1').value = b.started || ''; $('b2').value = b.finished || '';
 }
 function openBook(id) { flush(); cur = id; const b = find(); if (!b) return; dirty = false; $('bo').dataset.for = $('blo').dataset.for = ''; fill(b); $('bn').value = b.notes || ''; $('bt').value = b.title; $('ba').value = b.author; $('isn').value = ''; $('isf').parentElement.open = false; if (!b.looked) enrich(b.id); else if (!b.sorted) details(b.id); else recheck(b); if (!$('book').open) $('book').showModal(); $('book').scrollTop = 0 }
-function move(s) { const b = find(); if (!b || b.status === s) return; const p = {status: s};
+function move(s) { const b = find(); if (!b || b.status === s) return; const p = {status: s}; if (!HAD(s) && b.after) p.after = '';
   if (s === 'reading') { if (b.status === 'read') p.past = [...(b.past || []), b.finished || ''].slice(-50); p.started = today(); p.finished = '' } if (DONE(s) && (!b.finished || DONE(b.status))) p.finished = today(); change(p) }
-$('next').onclick = () => { const b = find(); if (b) move({want: 'have', have: 'reading', reading: 'read', read: 'reading', dnf: 'reading'}[b.status]) };
+$('next').onclick = () => { const b = find(); if (b && GONE(b)) return change({after: ''}); if (b) move({want: 'have', have: 'reading', reading: 'read', read: 'reading', dnf: 'reading'}[b.status]) };
 $('stop').onclick = () => move('dnf');
 $('bo').onchange = e => move(e.target.value);
 $('blo').onchange = e => change({liked: likeOf($('blo'), e)});
 $('bao').innerHTML = Object.entries(NEXT).map(([k, t]) => `<label><input type="checkbox" value="${k}"><span>${t}</span></label>`).join('');
-$('bao').onchange = e => change({after: likeOf($('bao'), e)});
+$('bao').onchange = e => { const b = find(), was = b.after, now = likeOf($('bao'), e), id = b.id, before = GONE(b); change({after: now}); if (!before && GONE(b)) toast('Moved to the Gone shelf. Search still finds it.', 'Undo', () => { const x = books.find(y => y.id === id); if (!x) return; x.after = was; LIB.patch(id, {after: was}); draw(); if (cur === id) fill(x) }) };
 $('b1').onchange = e => change({started: e.target.value}); $('b2').onchange = e => change({finished: e.target.value});
 $('bt').onchange = e => { const v = e.target.value.trim(); if (v) { change({title: v}); lookup(cur) } else e.target.value = find().title };
 $('ba').onchange = e => change({author: e.target.value.trim()});
@@ -179,12 +183,23 @@ const why = x => /429|quota|rate_limited|exhausted/i.test((x?.code || '') + (x?.
 
 // ---- adding
 const preview = () => $('pv').innerHTML = cover({title: $('at').value || 'Your book', author: $('aa').value, img: tone.got?.img, ...tone});
-const twin = () => { const x = tone.got?.isbn && books.find(b => b.isbn === tone.got.isbn); if (x) return x; const t = norm($('at').value), a = norm(last($('aa').value)); return t && books.find(b => window.LOOKUP.same(b.title, $('at').value) && (!a || !b.author || norm(last(b.author)) === a)) };
-function check() { const b = twin(); $('dup').hidden = !b; if (b) { $('dup').textContent = `Already on your shelf: ${NAME[b.status]}${DONE(b.status) && b.after === 'gone' ? ', and you sold it' : ''}. `; const x = document.createElement('button'); x.type = 'button'; x.className = 'text'; x.textContent = 'Open it'; x.onclick = () => { $('add').close(); openBook(b.id) }; $('dup').append(x) } $('save').textContent = b ? 'Add another copy' : 'Put it on the shelf' }
+const twin = () => { const n = tone.got?.isbn, t = norm($('at').value), a = norm(last($('aa').value)), l = books.filter(b => (n && b.isbn === n) || (t && window.LOOKUP.same(b.title, $('at').value) && (!a || !b.author || norm(last(b.author)) === a))), rank = b => b.status === 'want' ? 3 : GONE(b) ? (b.status === 'have' ? 2 : 1) : 0; return l.sort((p, q) => rank(p) - rank(q))[0] };
+// The answer to "have I had this one?", for standing in a store.
+function verdict(b) {
+  const gone = GONE(b), liked = {yes: ' and liked it', no: ', and it wasn’t for you'}[b.liked] || '', when = b.finished ? ` (${nice(b.finished)})` : '', left = {gone: 'You sold it.', gave: 'You gave it away.', back: 'It was borrowed.', out: 'You don’t have it anymore.'}[b.after];
+  const read = b.status === 'read' ? `You read it${when}${liked}.` : b.status === 'dnf' ? `You started it but didn’t finish${when}.` : b.status === 'have' ? (gone ? 'You never read it.' : 'You haven’t read it yet.') : b.finished || b.past?.length ? 'You’ve read it before.' : '';
+  return b.status === 'want' ? ['It’s on your want list.', read || 'You haven’t had this one yet.'] : b.status === 'reading' ? ['You’re reading this one now.', ''] : gone ? [b.status === 'read' ? 'You’ve already read this one.' : 'You’ve had this one before.', read + ' ' + left] : ['You already have this one.', read + (b.after === 'sell' ? ' It’s waiting to be sold.' : '')];
+}
+function check() {
+  const b = twin(), d = $('dup'), fresh = !b && tone.asked && ready && $('at').value.trim(); d.hidden = !b && !fresh; d.className = 'note ver' + (fresh ? ' new' : b?.status === 'want' ? ' want' : ''); $('more').hidden = !!b && !tone.again; $('save').hidden = $('more').hidden; $('addT').textContent = b ? 'Found a match' : 'Add a book';
+  if (!b && !fresh) return $('save').textContent = 'Put it on the shelf'; const [h, t] = b ? verdict(b) : ['New to you.', 'This one has never been on your shelves.']; d.innerHTML = `<strong>${esc(h)}</strong><span>${esc(t)}</span>`;
+  if (b) { const go = (t, c, f) => { const x = document.createElement('button'); x.type = 'button'; x.className = c; x.textContent = t; x.onclick = f; return x }, r = document.createElement('div'); r.append(go('Open it', 'go', () => { $('add').close(); openBook(b.id) }), go('Scan another', 'plain', () => { $('add').close(); $('bar').click() })); if (!tone.again) r.append(go('Add another copy', 'text', () => { tone.again = true; check() })); d.append(r) }
+  $('save').textContent = b ? 'Add another copy' : 'Put it on the shelf';
+}
 $('at').oninput = $('aa').oninput = () => { check(); preview() };
 const busy = b => { $('busy').hidden = !b; $('af').hidden = b; $('rest').hidden = b }, tell = t => { $('an').textContent = t; $('an').hidden = false };
 let addLike = '';
-function openAdd(got) { job++; tone = got?.isbn ? {got} : {}; $('af2').value = ''; $('busyT').textContent = 'Reading the cover…'; addLike = ''; $('at').value = $('aa').value = ''; $('as').innerHTML = radios('ast', NAME[tab] ? tab : 'want'); $('alo').innerHTML = likes('ali', ''); $('al').hidden = !DONE(tab); $('afl').textContent = tab === 'dnf' ? 'Stopped on (optional)' : 'Finished on (optional)'; $('an').hidden = true; busy(false); preview(); check(); $('add').showModal() }
+function openAdd(got) { job++; tone = got?.isbn ? {got} : {}; $('af2').value = ''; $('busyT').textContent = 'Reading the cover…'; addLike = ''; $('at').value = $('aa').value = ''; $('as').innerHTML = radios('ast', NAME[tab] ? tab : 'want'); $('alo').innerHTML = likes('ali', ''); $('al').hidden = !DONE(tab); $('afl').textContent = tab === 'dnf' ? 'Stopped on (optional)' : 'Finished on (optional)'; $('an').hidden = true; $('ag').checked = false; busy(false); preview(); check(); $('add').showModal() }
 $('as').onchange = e => { $('al').hidden = !DONE(e.target.value); $('afl').textContent = e.target.value === 'dnf' ? 'Stopped on (optional)' : 'Finished on (optional)' };
 $('alo').onchange = e => addLike = likeOf($('alo'), e);
 $('type').onclick = () => openAdd(); $('snap').onclick = () => $('cam').click(); $('pick').onclick = () => $('lib').click();
@@ -200,15 +215,15 @@ author: the author's name in normal case; join several with " and ". If the cove
 sure: false if any of it is guessed or hard to read. Use "" for anything you can't tell.
 color: the cover's main background color, as its spine would most likely be. ink: the color of the title lettering.`, await blob(small(im, 1280)));
     if (me !== job) return;
-    $('at').value = String(r?.title || '').slice(0, 300); $('aa').value = String(r?.author || '').slice(0, 200); tone = {color: hex(r?.color) ? r.color : '', ink: hex(r?.ink) ? r.ink : ''};
+    $('at').value = String(r?.title || '').slice(0, 300); $('aa').value = String(r?.author || '').slice(0, 200); tone = {asked: true, color: hex(r?.color) ? r.color : '', ink: hex(r?.ink) ? r.ink : ''};
     if (!$('at').value) tell('I couldn’t read this one. Type it in, or try again with less glare.'); else if (!r.sure) tell('Please check this one. Part of the cover was hard to read.');
   } catch (x) { console.error(x); if (me !== job) return; tell(why(x) + ' Type the book in, or try again later.') }
   busy(false); preview(); check();
 };
 $('add').onclose = () => job++;
 $('af').onsubmit = e => { e.preventDefault(); const title = $('at').value.trim(); if (!title) return $('at').focus();
-  const g = tone.got || {}, status = document.querySelector('[name=ast]:checked').value, id = put({title, author: $('aa').value.trim(), status, liked: DONE(status) ? addLike : '', finished: DONE(status) ? $('af2').value : '', isbn: g.isbn || '', about: g.about || '', img: g.img || '', pages: g.pages || 0, looked: !!g.title, color: tone.color || '', ink: tone.ink || ''});
-  $('add').close(); if (tab !== 'all' && tab !== status) { tab = status; draw() }
+  const g = tone.got || {}, status = document.querySelector('[name=ast]:checked').value, id = put({title, author: $('aa').value.trim(), status, liked: DONE(status) ? addLike : '', after: DONE(status) && $('ag').checked ? 'out' : '', finished: DONE(status) ? $('af2').value : '', isbn: g.isbn || '', about: g.about || '', img: g.img || '', pages: g.pages || 0, looked: !!g.title, color: tone.color || '', ink: tone.ink || ''});
+  $('add').close(); $('q').value = ''; if (tab !== 'all' && tab !== status) tab = status; draw();
   toast(`Added “${title}”.`, 'Open it', () => openBook(id)) };
 function put(o) {
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8), isbn = o.isbn && !o.looked ? o.isbn : undefined;
@@ -217,14 +232,13 @@ function put(o) {
 }
 // A scanned barcode is the exact edition.
 async function scanned(isbn) {
-  const have = books.find(b => b.isbn === isbn); if (have) { openBook(have.id); return toast(`Already on your shelf: ${NAME[have.status]}${DONE(have.status) && have.after === 'gone' ? ', and you sold it' : ''}.`) }
-  openAdd({isbn}); const me = job; if (!LIB.live) return tell(`Scanned ISBN ${isbn}. On your own site the title and author fill in by themselves.`);
+  const have = books.find(b => b.isbn === isbn); openAdd({isbn}); const me = job; tone.asked = true; if (have) { tone.got = {isbn, title: have.title, author: have.author, img: have.img, about: have.about, pages: have.pages}; $('at').value = have.title; $('aa').value = have.author; preview(); return check() } if (!LIB.live) return tell(`Scanned ISBN ${isbn}. On your own site the title and author fill in by themselves.`);
   $('busyT').textContent = 'Looking up the barcode…'; busy(true);
   try { const r = await window.LOOKUP.find({title: '', author: ''}, isbn); if (me !== job) return; if (r) { tone.got = r; $('at').value = r.title; $('aa').value = r.author } else tell(`ISBN ${isbn} isn’t in the book lists. Type the title and author.`) } catch (e) { console.error(e); if (me !== job) return; tell('The book lookup couldn’t be reached. Type the title and author.') }
   busy(false); preview(); check();
 }
 const blank = {author: '', liked: '', after: '', notes: '', isbn: '', about: '', img: '', looked: false, sorted: false, series: '', num: 0, mates: [], pages: 0, genre: '', past: [], color: '', ink: '', started: '', finished: ''};
-window.SHELF = {blank, split, NAME, DONE, drip,books: () => books, esc, norm, last, cover, put, toast, openBook, today, scanned, load, small, blob, draw};
+window.SHELF = {blank, split, NAME, DONE, GONE, HAD, drip,books: () => books, esc, norm, last, cover, put, toast, openBook, today, scanned, load, small, blob, draw};
 
 // ---- start
 // After an import, fills in details a few at a time so the free services aren't rushed.
