@@ -41,7 +41,8 @@ LIB.read = async (prompt, blob) => {
 };
 
 // ---- sign in
-let mode = 'create', working = false;
+let mode = 'create', working = false, anyone = false;
+const joinRef = () => F.doc(fs, 'config', 'join'), codeBox = () => { const on = /create|finish/.test(mode) && !anyone; $('w-code').hidden = !on; $('s-code').disabled = !on; if (mode === 'finish') $('s-p').textContent = anyone ? 'One more tap and your shelf is ready.' : T.finish[1] };
 const T = {
   create: ['Create your account', 'Your shelf is private, and it follows you to any phone or computer.', 'Create account', 'email pass code'],
   signin: ['Welcome back', 'Sign in to open your bookshelf.', 'Sign in', 'email pass'],
@@ -54,7 +55,8 @@ function screen(m) {
   for (const k of ['email', 'pass', 'code']) { $('w-' + k).hidden = !on.includes(k); $('s-' + k).disabled = !on.includes(k) }
   $('s-pass').value = ''; $('s-pass').autocomplete = m === 'signin' ? 'current-password' : 'new-password'; $('s-hint').hidden = m === 'signin';
   $('s-swap').textContent = {create: 'I already have an account', signin: 'Create an account', finish: 'Use a different account', forgot: 'Back to sign in'}[m];
-  $('s-forgot').hidden = m !== 'signin'; err(''); good('');
+  $('s-forgot').hidden = m !== 'signin'; err(''); good(''); codeBox();
+  if (live && /create|finish/.test(m)) F.getDocFromServer(joinRef()).then(s => { anyone = s.data()?.open === true; codeBox() }).catch(() => {});
 }
 const plain = e => ({'auth/email-already-in-use': 'That email already has an account. Try signing in.', 'auth/invalid-credential': 'That email and password don’t match.', 'auth/wrong-password': 'That email and password don’t match.', 'auth/user-not-found': 'That email and password don’t match.', 'auth/weak-password': 'Please choose a longer password.', 'auth/password-does-not-meet-requirements': 'Please choose a stronger password.', 'auth/invalid-email': 'Please check that email address.', 'auth/too-many-requests': 'Too many tries. Please wait a few minutes.', 'auth/network-request-failed': 'No connection. Check your internet and try again.', 'auth/user-disabled': 'This account has been turned off.', 'auth/operation-not-allowed': 'Email sign-in isn’t turned on in Firebase yet.', unavailable: 'No connection. Check your internet and try again.'}[e.code] || e.say || 'That didn’t work. Please try again.');
 async function join(user) {
@@ -80,7 +82,7 @@ async function enter(user) {
   if (m && !m.exists()) return screen('finish');
   $('auth').hidden = true; $('app').hidden = false; $('p-mail').textContent = user.email;
   if (m && !m.data().email) F.updateDoc(member(), {email: user.email}).catch(() => {});
-  F.getDocFromServer(access()).then(s => { code = s.data()?.code || ''; $('own').hidden = false }).catch(() => {});
+  F.getDocFromServer(access()).then(s => { code = s.data()?.code || ''; $('own').hidden = false; return F.getDocFromServer(joinRef()) }).then(s => { anyone = s.data()?.open === true; showOpen() }).catch(() => {});
   stop?.(); stop = F.onSnapshot(F.collection(fs, 'users', uid, 'books'), s => heard(s.docs.map(d => ({...d.data(), id: d.id}))), bad);
   stop2?.(); stop2 = F.onSnapshot(F.collection(fs, 'users', uid, 'info'), s => told(Object.fromEntries(s.docs.map(d => [d.id, d.data()]))), bad);
 }
@@ -100,9 +102,11 @@ $('p-d').onsubmit = act(async () => { await recheck($('p-dp').value); const s = 
 // ---- owner tools: only the owner's email can use these, and the database rules enforce that
 const access = () => F.doc(fs, 'config', 'access'), tell = t => { $('o-t').textContent = t };
 let code = '';
+const showOpen = () => { $('o-open').checked = anyone; $('o-open').disabled = false; $('o-s').textContent = anyone ? 'On. Anyone who finds the link can make an account.' : 'Off. New readers need the invite code.' };
+$('o-open').onchange = async e => { const v = e.target.checked; e.target.disabled = true; tell(''); try { await F.setDoc(joinRef(), {open: v}); anyone = v } catch (x) { console.error(x); tell(plain(x)) } showOpen(); $('o-open').focus() };
 $('o-c').onsubmit = async e => { e.preventDefault(); const v = $('o-code').value.trim(); if (v.length < 6) return tell('Use at least 6 characters.');
-  e.submitter && (e.submitter.disabled = true); try { await F.setDoc(access(), {code: v}); code = v; tell('Saved. New readers need this code to join.') } catch (x) { console.error(x); tell(plain(x)) } e.submitter && (e.submitter.disabled = false) };
-$('o-inv').onclick = async () => { if (!code) return tell('Save an invite code first.'); const t = `Here’s your bookshelf app: ${location.origin + location.pathname}\nYour invite code: ${code}`;
+  e.submitter && (e.submitter.disabled = true); try { await F.setDoc(access(), {code: v}); code = v; tell(anyone ? 'Saved. It isn’t needed while anyone can join.' : 'Saved. New readers need this code to join.') } catch (x) { console.error(x); tell(plain(x)) } e.submitter && (e.submitter.disabled = false) };
+$('o-inv').onclick = async () => { if (!code && !anyone) return tell('Save an invite code first.'); const t = `Here’s your bookshelf app: ${location.origin + location.pathname}${anyone ? '' : '\nYour invite code: ' + code}`;
   try { await navigator.clipboard.writeText(t); tell('Invite copied. Paste it into a text or email.') } catch { tell(t) } };
 async function readers() {
   const box = $('o-l'); try {
@@ -112,7 +116,7 @@ async function readers() {
       n.textContent = [r.id === uid && 'You', r.joined && 'Joined ' + new Date(r.joined).toLocaleDateString(undefined, {month: 'short', day: 'numeric', year: 'numeric'})].filter(Boolean).join(', '); s.append(n); li.append(s);
       if (r.id !== uid) { const b = document.createElement('button'); b.type = 'button'; b.className = 'plain'; b.textContent = 'Remove'; b.setAttribute('aria-label', 'Remove ' + (r.email || 'this reader')); let sure = false;
         b.onclick = async () => { if (!sure) { sure = true; b.textContent = 'Tap again to remove'; b.removeAttribute('aria-label'); return } b.disabled = true;
-          try { await F.deleteDoc(r.ref); await readers(); tell('Removed. Change the invite code so they can’t rejoin.') } catch (x) { console.error(x); b.disabled = false; tell(plain(x)) } }; li.append(b) }
+          try { await F.deleteDoc(r.ref); await readers(); tell(anyone ? 'Removed. They can rejoin while anyone can join.' : 'Removed. Change the invite code so they can’t rejoin.') } catch (x) { console.error(x); b.disabled = false; tell(plain(x)) } }; li.append(b) }
       return li }));
   } catch (x) { console.error(x); $('o-n').textContent = 'Readers'; tell('The reader list couldn’t load. ' + plain(x)) }
 }
