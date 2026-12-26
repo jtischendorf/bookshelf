@@ -1,14 +1,14 @@
 // Accounts, saving and cover reading. app.js uses the small LIB object made here.
 {
 const cfg = window.SHELF_CONFIG || {}, live = !!(cfg.firebase?.apiKey && cfg.firebase?.projectId), F = window.FB, $ = i => document.getElementById(i);
-let auth, fs, model, uid = null, stop = null, stop2 = null, heard = () => {}, told = () => {};
+let auth, fs, model, spare, uid = null, stop = null, stop2 = null, heard = () => {}, told = () => {};
 const wait = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
 const keep = (k, v) => { try { localStorage.setItem(k, v) } catch {} }, kept = k => { try { return localStorage.getItem(k) || '' } catch { return '' } };
 if (live) {
   const app = F.initializeApp(cfg.firebase);
   if (cfg.coverKey) try {
     F.initializeAppCheck(app, {provider: new F.ReCaptchaEnterpriseProvider(cfg.coverKey), isTokenAutoRefreshEnabled: true});
-    model = F.getGenerativeModel(F.getAI(app, {backend: new F.GoogleAIBackend()}), {model: cfg.coverModel, generationConfig: {responseMimeType: 'application/json'}});
+    const ai = F.getAI(app, {backend: new F.GoogleAIBackend()}), make = m => F.getGenerativeModel(ai, {model: m, generationConfig: {responseMimeType: 'application/json', temperature: .2}}); model = make(cfg.coverModel); if (cfg.backupModel) spare = make(cfg.backupModel);
   } catch (e) { console.error(e) }
   auth = F.initializeAuth(app, {persistence: [F.indexedDBLocalPersistence, F.browserLocalPersistence]});
   // Keeps a copy on the device: the shelf opens with no signal and sends changes later.
@@ -33,12 +33,22 @@ LIB.info = (k, d) => { if (live) F.setDoc(F.doc(fs, 'users', uid, 'info', k), d)
 const claude = !live && window.claude?.use ? window.claude.use('sample').catch(() => null) : Promise.resolve(null);
 const b64 = b => new Promise((ok, no) => { const r = new FileReader; r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(b) });
 LIB.canRead = async () => !!(model || await claude);
-LIB.ask = async prompt => { const c = await claude; if (c) return c.json(prompt, {modelTier: 'default'}); return JSON.parse((await model.generateContent(prompt)).response.text().replace(/^```\w*|```$/g, '')) };
-LIB.read = async (prompt, blob) => {
-  const c = await claude; if (c) return c.json(prompt, {images: [blob], modelTier: 'default'});
-  const r = await model.generateContent([prompt, {inlineData: {mimeType: 'image/jpeg', data: await b64(blob)}}]);
-  return JSON.parse(r.response.text().replace(/^```\w*|```$/g, ''));
-};
+// Google allows a set number of free requests a minute for each model. When one is used up the other takes over, and
+// background work (bg) leaves room for the book in someone's hand.
+const rest = [0, 0], calls = [], nap = ms => new Promise(r => setTimeout(r, ms));
+async function run(parts, bg) {
+  for (let t = 0; t < 4; t++) {
+    const now = Date.now(); while (calls[0] < now - 60000) calls.shift(); if (bg && calls.length > 9) throw Error('busy');
+    const m = [model, spare], i = m[0] && rest[0] <= now ? 0 : m[1] && rest[1] <= now ? 1 : -1;
+    if (i < 0) { const w = Math.min(...rest.filter((x, j) => m[j])) - now; if (bg || w > 20000) throw Error('429 quota'); await nap(w + 300); continue }
+    calls.push(now);
+    try { const r = await Promise.race([m[i].generateContent(parts), nap(i ? 25000 : 14000).then(() => { throw Error('slow') })]); return JSON.parse(r.response.text().replace(/^```\w*|```$/g, '')) }
+    catch (e) { const x = String(e?.message || e); if (/429|quota|exhausted/i.test(x)) rest[i] = Date.now() + (/PerDay/.test(x) ? 36e5 : Math.min(60, Math.ceil(+(x.match(/retry in ([\d.]+)s/i)?.[1] || 30))) * 1000); else if (/slow|50\d|overloaded|404/.test(x)) rest[i] = Date.now() + 15000; else if (t) throw e }
+  }
+  throw Error('429 quota');
+}
+LIB.ask = async (prompt, bg) => { const c = await claude; return c ? c.json(prompt, {modelTier: 'default'}) : run(prompt, bg) };
+LIB.read = async (prompt, blob) => { const c = await claude; return c ? c.json(prompt, {images: [blob], modelTier: 'default'}) : run([prompt, {inlineData: {mimeType: 'image/jpeg', data: await b64(blob)}}]) };
 
 // ---- sign in
 let mode = 'create', working = false, anyone = false;
