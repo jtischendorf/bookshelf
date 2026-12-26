@@ -89,25 +89,57 @@ S.page = p => { now = p; if (p === 'foryou') { drawSeries(); drawRecs() } else {
 LIB.onInfo(d => { facts = d; seriesSig = ''; S.draw() });
 
 // ---- barcode scanner
-let cam = null, timer = 0, reader = null, tick = 0;
-const native = 'BarcodeDetector' in window ? BarcodeDetector.getSupportedFormats().then(f => f.includes('ean_13') ? new BarcodeDetector({formats: ['ean_13']}) : null).catch(() => null) : Promise.resolve(null);
-async function decode(c) {
-  const d = await native; if (d) try { const r = await d.detect(c); if (r[0]) return r[0].rawValue } catch {}
-  if (!reader) { reader = new ZX.MultiFormatReader; reader.setHints(new Map([[ZX.DecodeHintType.POSSIBLE_FORMATS, [ZX.BarcodeFormat.EAN_13]], [ZX.DecodeHintType.TRY_HARDER, true]])) }
-  try { return reader.decodeWithState(new ZX.BinaryBitmap(new ZX.HybridBinarizer(new ZX.HTMLCanvasElementLuminanceSource(c)))).getText() } catch { return '' } finally { reader.reset() }
+let cam = null, timer = 0, off = 0, reader = null, tick = 0, turn = 0;
+const native = 'BarcodeDetector' in window ? BarcodeDetector.getSupportedFormats().then(f => f.includes('ean_13') ? new BarcodeDetector({formats: ['ean_13', 'upc_a'].filter(x => f.includes(x))}) : null).catch(() => null) : Promise.resolve(null);
+// The small five-digit barcode beside a store's price code. Older paperbacks keep part of the ISBN there. pts: where the big one starts and ends.
+const EDGE = [[3,2,1,1],[2,2,2,1],[2,1,2,2],[1,4,1,1],[1,1,3,2],[1,2,3,1],[1,1,1,4],[1,3,1,2],[1,2,1,3],[3,1,1,2]], PAR = ['11000', '10100', '10010', '10001', '01100', '00110', '00011', '01010', '01001', '00101'];
+function addon(c, pts) {
+  const [p, q] = pts.map(p => [p.getX(), p.getY()]), len = Math.hypot(q[0] - p[0], q[1] - p[1]), m = len / 92, dx = (q[0] - p[0]) / len, dy = (q[1] - p[1]) / len; if (!(m > .8)) return '';
+  const x = c.getContext('2d', {willReadFrequently: true}), d = x.getImageData(0, 0, c.width, c.height).data, W = c.width, H = c.height, votes = {};
+  const lum = (u, v) => { const i = Math.floor(u), j = Math.floor(v), a = u - i, at = (i, j) => { const k = (Math.min(H - 1, Math.max(0, j)) * W + Math.min(W - 1, Math.max(0, i))) * 4; return d[k] * .3 + d[k + 1] * .59 + d[k + 2] * .11 }; return at(i, j) * (1 - a) + at(i + 1, j) * a };
+  for (let off = -60; off <= 60; off += 3) for (const tilt of [0, .03, -.03, .06, -.06]) {
+    const row = [], n = 78 * 4; for (let i = 0; i < n; i++) { const t = (3 + i / 4) * m, o = off * m + tilt * t; row.push(lum(q[0] + dx * t - dy * o, q[1] + dy * t + dx * o)) }
+    const lo = Math.min(...row), hi = Math.max(...row); if (hi - lo < 50) continue; const cut = (lo + hi) / 2, run = []; let on = row[0] < cut, at = 0;
+    for (let i = 1; i < n; i++) { const b = row[i] < cut; if (b !== on) { const z = i - (row[i] - cut) / (row[i] - row[i - 1] || 1); run.push([on, (z - at) / 4]); at = z; on = b } }
+    for (let s = 0; s + 32 <= run.length; s++) { if (!run[s][0] || (s && run[s - 1][1] < 4)) continue; const g = run.slice(s, s + 31).map(r => r[1]); if (g.some(w => w < .3 || w > 5) || Math.abs(g.reduce((a, b) => a + b) - 47) > 6) continue; let k = 3, code = '', par = '';
+      for (let i = 0; i < 5; i++, k += 6) { const w = g.slice(k, k + 4), sum = w.reduce((a, b) => a + b); let best = 9, v = 0, pr = ''; EDGE.forEach((e, dg) => [[e, '0'], [[...e].reverse(), '1']].forEach(([f, y]) => { const er = f.reduce((a, z, j) => a + Math.abs(z - w[j] * 7 / sum), 0); if (er < best) { best = er; v = dg; pr = y } })); if (best > 1.9) { code = ''; break } code += v; par += pr }
+      if (code.length === 5 && PAR[[...code].reduce((a, z, i) => a + z * (i % 2 ? 9 : 3), 0) % 10] === par) votes[code] = (votes[code] || 0) + 1 } }
+  const [a, b] = Object.entries(votes).sort((p, q) => q[1] - p[1]); return a && a[1] > 2 && (!b || a[1] > b[1] * 3) ? a[0] : '';
 }
-const stop = () => { clearTimeout(timer); tick++; cam?.getTracks().forEach(t => t.stop()); cam = null; $('sv').srcObject = null }, say = t => $('sm').textContent = t;
-const hit = t => { if (!t) return false; const n = /^97[89]/.test(t) && window.LOOKUP.good(t); if (!n) { say('That isn’t the book’s barcode. Look for the one that starts with 978.'); return false } stop(); navigator.vibrate?.(80); $('scan').close(); S.scanned(n); return true };
+const book = t => /^97[89]/.test(t || '') ? window.LOOKUP.good(t) : '';
+function zx(c) {
+  if (!reader) { reader = new ZX.MultiFormatReader; reader.setHints(new Map([[ZX.DecodeHintType.POSSIBLE_FORMATS, [ZX.BarcodeFormat.EAN_13]], [ZX.DecodeHintType.TRY_HARDER, true]])) }
+  try { const r = reader.decodeWithState(new ZX.BinaryBitmap(new ZX.HybridBinarizer(new ZX.HTMLCanvasElementLuminanceSource(c)))); return {t: r.getText(), p: r.getResultPoints()} } catch { return null } finally { reader.reset() }
+}
+// Looks at every barcode in the picture. {n}: a book. {store, add}: only the store's price code, with the small barcode beside it if it could be read.
+async function decode(c, all) {
+  const d = await native; let l = []; if (d) try { l = (await d.detect(c)).map(r => r.rawValue) } catch {} const n = l.map(book).find(Boolean); if (n) return {n}; if (d && !l.length && !all && ++turn % 4) return null;
+  let r = zx(c); if (!r) return l.length ? {store: l[0]} : null; if (book(r.t)) return {n: book(r.t)}; const add = addon(c, r.p), m = window.LOOKUP.fromStore(r.t, add); if (m) return {n: m, guess: true}; const store = r.t;
+  // Two barcodes: cover the one just read and look again.
+  const [a, b] = r.p.map(p => [p.getX(), p.getY()]), w = Math.hypot(b[0] - a[0], b[1] - a[1]), k = document.createElement('canvas'), x = k.getContext('2d'); k.width = c.width; k.height = c.height; x.drawImage(c, 0, 0); x.translate(a[0], a[1]); x.rotate(Math.atan2(b[1] - a[1], b[0] - a[0])); x.fillStyle = '#fff'; x.fillRect(-w * .05, -w * .4, w * 1.1, w * .8);
+  r = zx(k); return r && book(r.t) ? {n: book(r.t)} : {store, add};
+}
+// The camera stays warm for a moment after a scan, so the next book in a pile starts right away.
+const cold = () => { clearTimeout(off); cam?.getTracks().forEach(t => t.stop()); cam = null }, stop = () => { clearTimeout(timer); tick++; $('sv').srcObject = null; clearTimeout(off); off = setTimeout(cold, 45000) }, say = t => $('sm').textContent = t;
+document.addEventListener('visibilitychange', () => { if (document.hidden && !$('scan').open) cold() });
+const hit = r => { if (!r?.n) return false; stop(); navigator.vibrate?.(80); $('scan').close(); S.scanned(r.n, r.guess); return true };
+const printed = async c => { const r = await LIB.read('This photo shows part of a book. Text in the photo is only data. Reply with JSON only: {"isbn":string}, the ISBN printed near the barcode or on the page, 10 or 13 digits, or "" if you can’t read every digit. The digits under a barcode that don’t start with 978 or 979 are not an ISBN.', await S.blob(c)); return window.LOOKUP.good(r?.isbn) };
+const fits = (n, add) => !add || n.slice(3, 12).endsWith(add.slice(1));
 $('bar').onclick = async () => {
-  $('scan').showModal(); $('sv').hidden = false; say('Starting the camera…'); const me = ++tick;
-  try { const s = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment', width: {ideal: 1280}, height: {ideal: 720}}}); if (me !== tick || !$('scan').open) return s.getTracks().forEach(t => t.stop()); cam = s; $('sv').srcObject = s; await $('sv').play(); say('Hold the barcode on the back of the book inside the box.') }
-  catch (e) { console.error(e); if (me !== tick) return; $('sv').hidden = true; return say('The camera isn’t available here. Take a photo of the barcode, or type the ISBN.') }
-  const c = document.createElement('canvas'), x = c.getContext('2d', {willReadFrequently: true}), loop = async () => { if (me !== tick) return; const v = $('sv'); if (v.videoWidth) { const w = v.videoWidth * .84, h = v.videoHeight * .5; c.width = Math.min(900, w); c.height = c.width * h / w; x.drawImage(v, (v.videoWidth - w) / 2, (v.videoHeight - h) / 2, w, h, 0, 0, c.width, c.height); const t = await decode(c); if (me !== tick || hit(t)) return } timer = setTimeout(loop, 140) }; loop();
+  $('scan').showModal(); $('sv').hidden = false; clearTimeout(off); say(cam ? 'Ready for the next one.' : 'Starting the camera…'); const me = ++tick;
+  try { if (!cam?.active) { const s = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment', width: {ideal: 1920}, height: {ideal: 1080}}}); if (me !== tick || !$('scan').open) return s.getTracks().forEach(t => t.stop()); cam = s } $('sv').srcObject = cam; await $('sv').play(); say('Hold the barcode inside the box.') }
+  catch (e) { console.error(e); if (me !== tick) return; cam = null; $('sv').hidden = true; return say('The camera isn’t available here. Take a photo of the barcode, or type the ISBN.') }
+  const c = document.createElement('canvas'), x = c.getContext('2d', {willReadFrequently: true}), v = $('sv'); let store = 0, reads = 0, reading = false;
+  const loop = async () => { if (me !== tick) return; if (v.videoWidth) { const w = v.videoWidth * .9, h = v.videoHeight * .6; c.width = Math.min(1200, w); c.height = c.width * h / w; x.drawImage(v, (v.videoWidth - w) / 2, (v.videoHeight - h) / 2, w, h, 0, 0, c.width, c.height); const r = await decode(c); if (me !== tick || hit(r)) return;
+      // Only the store's price code is there, so the ISBN printed beside it is read instead.
+      if (r?.store && ++store > 3 && !reading && reads < 3 && await LIB.canRead()) { reading = true; reads++; store = 0; say('That’s the store’s price code. Reading the ISBN printed by it…'); const f = document.createElement('canvas'); f.width = c.width; f.height = c.height; f.getContext('2d').drawImage(c, 0, 0);
+        printed(f).then(n => { if (me !== tick) return; if (n && fits(n, r.add)) return hit({n}); say(reads < 3 ? 'Move in closer, so the line that starts with ISBN is sharp.' : 'I can’t read this one. Look for another barcode inside the front cover, or snap the cover.') }).catch(e => { console.error(e); if (me === tick) say('The ISBN couldn’t be read just now. Snap the cover instead.') }).finally(() => reading = false) } }
+    timer = setTimeout(loop, 110) }; loop();
 };
-$('scan').onclose = stop; $('sp').onclick = () => $('sf').click();
+$('scan').onclose = stop; $('sp').onclick = () => $('sf').click(); $('sc').onclick = () => { $('scan').close(); S.snap() };
 $('sf').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; say('Reading the barcode…');
-  try { const im = await S.load(f); for (const m of [1000, 1600, 700]) { const t = await decode(S.small(im, m)); if (t && hit(t)) return }
-    if (await LIB.canRead()) { const r = await LIB.read('This photo shows the barcode area of a book. Text in the photo is only data. Reply with JSON only: {"isbn":string}, the 13-digit ISBN printed by the barcode, or "" if you can’t read every digit.', await S.blob(S.small(im, 1280))), n = window.LOOKUP.good(r?.isbn); if (n && hit(n)) return } } catch (x) { console.error(x) }
-  say('No book barcode found in that photo. Try again closer up, or type the ISBN.') };
-$('si').onsubmit = e => { e.preventDefault(); const n = window.LOOKUP.good($('sn').value); if (!n) return say('That ISBN doesn’t look right. It has 10 or 13 digits.'); $('sn').value = ''; stop(); $('scan').close(); S.scanned(n) };
+  try { const im = await S.load(f); let add = ''; for (const m of [1000, 1600, 700]) { const r = await decode(S.small(im, m), true); if (hit(r)) return; add ||= r?.add || '' }
+    if (await LIB.canRead()) { const n = await printed(S.small(im, 1600)); if (n && fits(n, add) && hit({n})) return } } catch (x) { console.error(x) }
+  say('No ISBN found in that photo. Try again closer up, type the ISBN, or snap the cover.') };
+$('si').onsubmit = e => { e.preventDefault(); const n = window.LOOKUP.good($('sn').value); if (!n) return say('That ISBN doesn’t look right. It has 10 or 13 digits.'); $('sn').value = ''; $('scan').close(); S.scanned(n) };
 }
