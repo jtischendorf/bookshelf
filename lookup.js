@@ -54,6 +54,16 @@ async function archive(isbn) {
   const r = await get(`https://archive.org/advancedsearch.php?q=${encodeURIComponent(`mediatype:texts AND isbn:(${isbn}${isbn.startsWith('978') ? ' OR ' + ten(isbn) : ''})`)}&fl%5B%5D=title&fl%5B%5D=creator&rows=5&output=json`, 7000), d = (r.response?.docs || []).find(x => x.creator && x.title); if (!d) return null;
   return {title: nicer(String([].concat(d.title)[0]).split(/ [:/;] /)[0]).slice(0, 300), author: person([].concat(d.creator)[0]).slice(0, 200), pages: 0, isbn, about: '', img: ''};
 }
+// Search by title, author or both. Open Library has no daily limit, so it goes first. Google and Apple step in if it fails.
+async function seek(q, page = 1) {
+  hot = Date.now() + 8000; const done = l => { const seen = new Set; return l.filter(x => x.title && !seen.has(x.k = head(x.title) + '|' + who(x.author)) && seen.add(x.k)) };
+  try {
+    const r = await get(`${O}/search.json?q=${encodeURIComponent(q)}&page=${page}&limit=20&lang=en&fields=key,title,author_name,cover_i,first_publish_year,editions,editions.title,editions.cover_i,editions.language`, 12000), l = r.docs || [];
+    if (l.length || page > 1) return {more: (r.numFound || 0) > page * 20, list: done(l.map(d => { const e = d.editions?.docs?.[0], en = e?.title && (e.language || []).includes('eng'), c = (en && e.cover_i) || d.cover_i; return {title: nicer(en ? e.title : d.title).slice(0, 300), author: (d.author_name || []).slice(0, 2).join(' and ').slice(0, 200), year: d.first_publish_year || '', img: c > 0 ? `https://covers.openlibrary.org/b/id/${+c}-M.jpg` : ''} }))};
+  } catch (e) { console.error(e) }
+  if (cfg.booksKey && !out()) try { const l = await search(q, true); if (l.length) return {more: false, list: done(l.map(v => ({title: String(v.title || '').slice(0, 300), author: (v.authors || []).slice(0, 2).join(' and ').slice(0, 200), year: String(v.publishedDate || '').slice(0, 4), img: String(v.imageLinks?.thumbnail || '').replace(/^http:/, 'https:').replace('&edge=curl', '')})))} } catch (e) { console.error(e) }
+  const a = (await get(`https://itunes.apple.com/search?entity=ebook&country=US&limit=25&term=${encodeURIComponent(q)}`, 9000)).results || []; return {more: false, list: done(a.map(x => ({title: String(x.trackName || '').replace(/\s*\([^)]*\)\s*$/, '').slice(0, 300), author: String(x.artistName || '').slice(0, 200), year: String(x.releaseDate || '').slice(0, 4), img: ''})))};
+}
 // Barcodes that were found once are remembered on this device, so they never cost a lookup again.
 const known = (() => { try { return JSON.parse(localStorage.getItem('shelf-isbn-2')) || {} } catch { return {} } })();
 try { localStorage.removeItem('shelf-isbn') } catch {}
@@ -82,7 +92,7 @@ async function stock(a, q, scan) {
   return () => Object.values(all).sort((p, q) => (p.y || '9') < (q.y || '9') ? -1 : 1).slice(0, 110);
 }
 async function listings(b, scan) { const a = String(b.author || '').split(/ and |,|&/)[0].trim(), q = String(b.series || b.title).split(':')[0], k = norm(a) + '|' + norm(q); if (!a) return []; if (!shop.has(k)) { shop.set(k, stock(a, q, scan)); if (shop.size > 60) shop.delete(shop.keys().next().value) } return (await shop.get(k))() }
-window.LOOKUP = {check: isbn => open({title: '', author: ''}, isbn), low, blocked, out, nicer, good, same, listings, quick, fromStore, spent, find: async (b, isbn = '') => {
+window.LOOKUP = {seek, check: isbn => open({title: '', author: ''}, isbn), low, blocked, out, nicer, good, same, listings, quick, fromStore, spent, find: async (b, isbn = '') => {
   const slow = open(b, isbn), one = p => Promise.allSettled([p]).then(r => r[0]), [g] = await Promise.all([one(google(b, isbn))]), o = await one(Promise.race([slow, new Promise((_, n) => setTimeout(() => n(Error('slow')), g.value ? 5000 : 12000))])); if (g.status === 'rejected') console.error(g.reason);
   if (o.status === 'rejected' && !g.value) throw o.reason; if (g.status === 'rejected' && !o.value) throw g.reason;
   const a = g.value || {}, z = o.value || {}, r = {title: String(z.title || a.title || '').slice(0, 300), author: String(z.author || a.author || '').slice(0, 200), pages: Math.min(9999, Math.max(0, Math.round(a.pages || z.pages || 0))), isbn: isbn || a.isbn || z.isbn || '', about: (a.about || '').length < 400 && (z.about || '').length > (a.about || '').length ? z.about : a.about || '', img: z.img || a.img || ''};
