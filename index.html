@@ -197,7 +197,7 @@ fieldset{border:0;padding:0;margin:0 0 16px}legend{font-weight:700;padding:0;mar
 details{margin-bottom:12px}summary{min-height:44px;font-weight:700;cursor:pointer}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--dark);color:#fff;border:2px solid var(--sun);border-radius:12px;padding:8px 18px;display:flex;gap:12px;align-items:center;width:max-content;max-width:92vw;z-index:9}
 dialog #toast{bottom:auto;top:14px}#toast button{background:none;border:0;color:var(--sun);font-weight:700;flex:none}
-#info{margin:0 0 16px;border-block:2px solid var(--line);padding:14px 0}#info p{margin:0 0 8px}#ab{white-space:pre-line;overflow-wrap:anywhere}
+#info{margin:0 0 16px;border-block:2px solid var(--line);padding:14px 0}#info p{margin:0 0 8px}#ab,#ax{white-space:pre-line;overflow-wrap:anywhere}#ax{color:var(--soft);font-size:15px}#syn{margin:0}#syn>summary{font:600 20px/1.15 Fraunces,Georgia,serif;display:list-item;padding:10px 0}#axd{margin:0 0 6px}#info #axd[open]{border-left:4px solid var(--line);padding-left:14px}#serF{margin-top:12px}
 #ir{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}#ir strong{font-size:18px;user-select:all}#ir a{color:inherit;font-weight:700;padding:10px 0}
 #ser{margin:0 0 18px}#ser h3{font:600 20px/1.15 Fraunces,Georgia,serif;margin:0}#ser p{margin:4px 0 8px}#serL{list-style:none;margin:0;padding:0}#serL li{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:50px;border-bottom:1px solid var(--line)}
 #serL em{font:700 15px/28px "Nunito Sans",sans-serif;height:28px;border-radius:14px;text-align:center;border:2px solid var(--line);line-height:24px}#serL .me em{background:#c22a58;border-color:#c22a58;color:#fff}#serL .me span{font-weight:700}#serL span,#serL .text{text-align:left;overflow-wrap:anywhere;padding:0;line-height:1.25}#serL small{font-size:14px;color:var(--soft)}#serL .plain{padding:4px 12px;font-size:14px}
@@ -213,7 +213,7 @@ dialog #toast{bottom:auto;top:14px}#toast button{background:none;border:0;color:
 </dialog>
 <dialog id="book" aria-labelledby="bT"><button class="x" data-close aria-label="Close">×</button><h2 id="bT" tabindex="-1" autofocus style="outline:0;box-shadow:none"></h2>
  <div class="two"><div id="bc"></div><div><p id="bs" style="margin:0 0 6px"></p><p id="bse" style="margin:0 0 14px;font-size:15px"></p><button class="go" id="next"></button> <button class="text" id="stop">I didn’t finish it</button></div></div>
- <div id="info"><p id="it" role="status"></p><p id="ab"></p><p id="abn" style="font-size:14px;color:var(--soft)">Short sample text. On your own site this is the book’s full synopsis.</p>
+ <div id="info"><p id="it" role="status"></p><details id="syn" open><summary>Synopsis</summary><p id="ab"></p><details id="axd"><summary>Reviews and extras</summary><p id="ax"></p></details></details><p id="abn" style="font-size:14px;color:var(--soft)">Short sample text. On your own site this is the book’s full synopsis.</p>
   <div id="ir"><span>ISBN <strong id="is"></strong></span><button class="text" id="ic">Copy</button><a id="ig" target="_blank" rel="noopener">Look it up</a></div>
   <button class="text" id="again">Try the lookup again</button>
   <details style="margin:0"><summary>Use the ISBN from my copy</summary><form id="isf"><label class="f">ISBN<input id="isn" inputmode="numeric" maxlength="20" autocomplete="off" required></label><button class="plain">Look up</button></form></details></div>
