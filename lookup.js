@@ -7,9 +7,9 @@ const day = () => new Date().toISOString().slice(0, 10), spent = () => { try { c
 const nap = ms => new Promise(r => setTimeout(r, ms)), out = () => { try { return Date.now() < +localStorage.getItem('shelf-out') } catch { return false } };
 const usedUp = perDay => { let ms = 6e4; if (perDay) { const [h, m] = new Date().toLocaleTimeString('en-GB', {timeZone: 'America/Los_Angeles'}).split(':').map(Number); ms = (1440 - h * 60 - m + 5) * 6e4 } try { localStorage.setItem('shelf-out', Date.now() + ms) } catch {} };
 // Open Library blocks a visitor who asks too fast. Everything but a scan waits its turn there, and stays out of the way while books are being scanned.
-let hot = 0, cool = 0, turn = Promise.resolve(), waiting = 0;
+const SCAN = 5000, blocked = () => Date.now() < cool; let hot = 0, cool = 0, turn = Promise.resolve(), waiting = 0;
 const polite = () => { waiting++; return turn = turn.then(async () => { while (Date.now() < Math.max(hot, cool)) await nap(400); await nap(1100) }).finally(() => waiting--) };
-const get = async (u, ms = 9000) => { if (u.startsWith(G) && out()) throw Error('quota'); if (u.startsWith(G)) try { localStorage.setItem('shelf-day', day() + ' ' + (spent() + 1)) } catch {} const r = await fetch(u, {signal: AbortSignal.timeout(ms)}); if (r.status === 429) { if (u.startsWith(G)) usedUp(/per day/i.test(await r.text().catch(() => ''))); else if (u.startsWith(O)) cool = Date.now() + 25000 } if (!r.ok) throw Error('lookup ' + r.status); return r.json() };
+const get = async (u, ms = 9000) => { if (u.startsWith(G) && out()) throw Error('quota'); if (u.startsWith(G)) try { localStorage.setItem('shelf-day', day() + ' ' + (spent() + 1)) } catch {} const r = await fetch(u, {signal: AbortSignal.timeout(ms)}).catch(e => { if (ms === SCAN && u.startsWith(O)) cool = Date.now() + 9e4; throw e }); if (r.status === 429) { if (u.startsWith(G)) usedUp(/per day/i.test(await r.text().catch(() => ''))); else if (u.startsWith(O)) cool = Date.now() + 6e4 } if (!r.ok) throw Error('lookup ' + r.status); return r.json() };
 const norm = s => String(s || '').toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^(the|a|an) /, '');
 const good = s => { s = String(s || '').replace(/[^0-9X]/gi, '').toUpperCase(); if (s.length === 10 && [...s].reduce((t, c, i) => t + (c === 'X' ? 10 : +c) * (10 - i), 0) % 11 === 0) { s = '978' + s.slice(0, 9); return s + (10 - [...s].reduce((t, c, i) => t + c * (i % 2 ? 3 : 1), 0) % 10) % 10 }
   return s.length === 13 && !s.includes('X') && [...s].reduce((t, c, i) => t + c * (i % 2 ? 3 : 1), 0) % 10 === 0 ? s : '' };
@@ -40,12 +40,19 @@ async function open(b, isbn, ms) {
 const small = /^(a|an|and|as|at|but|by|for|from|in|into|nor|of|on|or|the|to|with)$/, nicer = t => { t = String(t || '').trim(); const s = t.replace(/\s*\([^)]*\)?\s*$/, '') || t, w = s.split(' '); return w.length > 1 && !w.slice(1).some(x => /^\p{Lu}/u.test(x)) ? w.map((x, i) => i && small.test(x) && !/:$/.test(w[i - 1]) ? x : x.charAt(0).toUpperCase() + x.slice(1)).join(' ') : s };
 // The fast answer for a scan. Open Library goes first because it has no daily limit. Google and Apple join in if it doesn't know the number or is slow.
 async function apple(isbn) { const x = (await get('https://itunes.apple.com/lookup?isbn=' + isbn, 12000)).results?.[0]; return x?.trackName ? {title: x.trackName, author: x.artistName || '', pages: 0, isbn, about: tidy(x.description), img: ''} : null }
+// The Internet Archive has scanned a great many paperbacks. Its lists of boxes also hold ISBNs, but those have no author.
+const ten = i => { const s = i.slice(3, 12), c = (11 - [...s].reduce((t, x, n) => t + x * (10 - n), 0) % 11) % 11; return s + (c === 10 ? 'X' : c) };
+const person = a => { const [l, f] = String(a || '').replace(/\s+(aut|author)\.?$/i, '').split(',').map(x => x.trim()); return f && !/\d/.test(f) ? f + ' ' + l : l };
+async function archive(isbn) {
+  const r = await get(`https://archive.org/advancedsearch.php?q=${encodeURIComponent(`mediatype:texts AND isbn:(${isbn}${isbn.startsWith('978') ? ' OR ' + ten(isbn) : ''})`)}&fl%5B%5D=title&fl%5B%5D=creator&rows=5&output=json`, 7000), d = (r.response?.docs || []).find(x => x.creator && x.title); if (!d) return null;
+  return {title: nicer(String([].concat(d.title)[0]).split(/ [:/;] /)[0]).slice(0, 300), author: person([].concat(d.creator)[0]).slice(0, 200), pages: 0, isbn, about: '', img: ''};
+}
 async function quick(isbn) {
   hot = Date.now() + 8000; let off = 0, got = false; const miss = e => { if (e?.message !== 'quota') off++; console.error(e); return null };
-  const first = open({title: '', author: ''}, isbn, 9000).then(r => r && {...r, title: nicer(r.title)}).catch(miss), late = Promise.race([first, nap(1200)]);
+  const shut = blocked(), first = (shut ? Promise.resolve(null) : open({title: '', author: ''}, isbn, SCAN)).then(r => r && {...r, title: nicer(r.title)}).catch(miss), late = Promise.race([first, nap(900)]);
   const second = late.then(r => r || got || !cfg.booksKey ? null : search('isbn:' + isbn).then(l => { const v = l.find(x => nums(x)?.some(n => good(n) === isbn)) || l[0]; return v?.title ? {title: v.title.slice(0, 300), author: (v.authors || []).slice(0, 3).join(' and ').slice(0, 200), pages: v.pageCount || 0, isbn, about: tidy(v.description), img: String(v.imageLinks?.thumbnail || '').replace(/^http:/, 'https:').replace('&edge=curl', '')} : null })).catch(miss);
-  const third = late.then(r => r || got ? null : apple(isbn)).catch(miss), need = p => p.then(r => { if (!r) throw 0; return r });
-  try { return {...await Promise.any([need(first), need(second), need(third)]), part: true} } catch { if (off || out()) throw Error(off ? 'slow' : 'quota'); return null } finally { got = true; hot = Date.now() + 6000 }
+  const third = late.then(r => r || got ? null : apple(isbn)).catch(miss), fourth = late.then(r => r || got ? null : archive(isbn)).catch(miss), need = p => p.then(r => { if (!r) throw 0; return r });
+  try { return {...await Promise.any([need(first), need(second), need(third), need(fourth)]), part: true} } catch { if (off || shut || out()) throw Error(off || shut ? 'slow' : 'quota'); return null } finally { got = true; hot = Date.now() + 6000 }
 }
 // Older paperbacks carry the store's price code. Its publisher number and the small five-digit barcode beside it make up the ISBN.
 // Only publishers that used one ISBN prefix with their code are listed.
@@ -63,7 +70,7 @@ async function stock(a, q) {
   return () => Object.values(all).sort((p, q) => (p.y || '9') < (q.y || '9') ? -1 : 1).slice(0, 110);
 }
 async function listings(b) { const a = String(b.author || '').split(/ and |,|&/)[0].trim(), q = String(b.series || b.title).split(':')[0], k = norm(a) + '|' + norm(q); if (!a) return []; if (!shop.has(k)) { shop.set(k, stock(a, q)); if (shop.size > 60) shop.delete(shop.keys().next().value) } return (await shop.get(k))() }
-window.LOOKUP = {out, nicer, good, same, listings, quick, fromStore, spent, find: async (b, isbn = '') => {
+window.LOOKUP = {blocked, out, nicer, good, same, listings, quick, fromStore, spent, find: async (b, isbn = '') => {
   const slow = open(b, isbn), one = p => Promise.allSettled([p]).then(r => r[0]), [g] = await Promise.all([one(google(b, isbn))]), o = await one(Promise.race([slow, new Promise((_, n) => setTimeout(() => n(Error('slow')), g.value ? 5000 : 12000))])); if (g.status === 'rejected') console.error(g.reason);
   if (o.status === 'rejected' && !g.value) throw o.reason;
   const a = g.value || {}, z = o.value || {}, r = {title: String(z.title || a.title || '').slice(0, 300), author: String(z.author || a.author || '').slice(0, 200), pages: Math.min(9999, Math.max(0, Math.round(a.pages || z.pages || 0))), isbn: isbn || a.isbn || z.isbn || '', about: (a.about || '').length < 400 && (z.about || '').length > (a.about || '').length ? z.about : a.about || '', img: z.img || a.img || ''};
