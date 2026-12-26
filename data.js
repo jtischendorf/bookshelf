@@ -36,10 +36,10 @@ LIB.canRead = async () => !!(model || await claude);
 // Google allows a set number of free requests a minute for each model. When one is used up the other takes over, and
 // background work (bg) leaves room for the book in someone's hand.
 const rest = [0, 0], calls = [], nap = ms => new Promise(r => setTimeout(r, ms));
-async function run(parts, bg) {
+async function run(parts, bg, alt) {
   for (let t = 0; t < 4; t++) {
     const now = Date.now(); while (calls[0] < now - 60000) calls.shift(); if (bg && calls.length > 9) throw Error('busy');
-    const m = [model, spare], i = m[0] && rest[0] <= now ? 0 : m[1] && rest[1] <= now ? 1 : -1;
+    const m = [model, spare], i = (alt ? [1, 0] : [0, 1]).find(j => m[j] && rest[j] <= now) ?? -1;
     if (i < 0) { const w = Math.min(...rest.filter((x, j) => m[j])) - now; if (bg || w > 20000) throw Error('429 quota'); await nap(w + 300); continue }
     calls.push(now);
     try { const r = await Promise.race([m[i].generateContent(parts), nap(i ? 25000 : 14000).then(() => { throw Error('slow') })]); return JSON.parse(r.response.text().replace(/^```\w*|```$/g, '')) }
@@ -47,7 +47,7 @@ async function run(parts, bg) {
   }
   throw Error('429 quota');
 }
-LIB.ask = async (prompt, bg) => { const c = await claude; return c ? c.json(prompt, {modelTier: 'default'}) : run(prompt, bg) };
+LIB.ask = async (prompt, bg, alt) => { const c = await claude; return c ? c.json(prompt, {modelTier: 'default'}) : run(prompt, bg, alt) };
 LIB.read = async (prompt, blob) => { const c = await claude; return c ? c.json(prompt, {images: [blob], modelTier: 'default'}) : run([prompt, {inlineData: {mimeType: 'image/jpeg', data: await b64(blob)}}]) };
 
 // ---- sign in
