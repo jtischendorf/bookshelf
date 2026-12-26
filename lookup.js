@@ -30,12 +30,18 @@ async function google(b, isbn) {
     for (const x of l.slice(0, 2)) { const y = await full(x), d = tidy(y.description); v ||= y; if (d.length > about.length) about = d; if (about.length >= 150) break } }
   return v && {title: v.title, author: (v.authors || []).slice(0, 3).join(' and '), pages: v.pageCount || 0, isbn: isbn || pickIsbn(nums(v)), about, img: String(v.imageLinks?.thumbnail || '').replace(/^http:/, 'https:').replace('&edge=curl', '')};
 }
+// Open Library sometimes files one ISBN under two books. The record that holds only this ISBN is the right one, and its own page settles any doubt.
+async function right(l, isbn, ms) {
+  const only = d => new Set((d.editions?.docs?.[0]?.isbn || []).map(good).filter(Boolean)).size || 1, has = l.filter(d => (d.editions?.docs?.[0]?.isbn || []).map(good).includes(isbn)), s = (has.length ? has : l).slice().sort((p, q) => only(p) - only(q)); if (!s.length || (s.length === 1 && only(s[0]) < 2)) return {d: s[0]};
+  let t = ''; try { if (!ms) await polite(); t = (await get(`${O}/isbn/${isbn}.json`, ms || 9000)).title || '' } catch (e) { console.error(e) }
+  const hit = t && s.find(d => same(d.title, t) || same(d.editions?.docs?.[0]?.title, t)); return {d: hit || s[0], unsure: !hit && (s.length > 1 || !!t), others: s.filter(d => d !== (hit || s[0])).map(d => d.title)};
+}
 async function open(b, isbn, ms) {
   const q = isbn ? 'isbn=' + isbn : 'title=' + encodeURIComponent(b.title.split(':')[0]) + (b.author ? '&author=' + encodeURIComponent(b.author.split(/ and |&/)[0].trim()) : '');
-  if (!ms) await polite(); const r = await get(`${O}/search.json?${q}&limit=10&lang=en&fields=key,title,author_name,cover_i,isbn,number_of_pages_median,editions,editions.isbn,editions.cover_i`, ms), l = r.docs || [], d = isbn ? l[0] : l.find(x => same(x.title, b.title) && by(x.author_name, b.author)); if (!d) return null;
+  if (!ms) await polite(); const r = await get(`${O}/search.json?${q}&limit=10&lang=en&fields=key,title,author_name,cover_i,isbn,number_of_pages_median,editions,editions.title,editions.isbn,editions.cover_i`, ms), l = r.docs || [], sure = isbn ? await right(l, isbn, ms) : {}, d = isbn ? sure.d : l.find(x => same(x.title, b.title) && by(x.author_name, b.author)); if (!d) return null;
   const e = d.editions?.docs?.[0] || {}, c = e.cover_i || d.cover_i; let about = '';
   if (!ms && /^\/works\/\w+$/.test(d.key || '')) try { await polite(); const w = await get(O + d.key + '.json'); about = tidy(w.description?.value || w.description) } catch (x) { console.error(x) }
-  return {title: d.title.trim(), author: (d.author_name || []).slice(0, 2).join(' and '), pages: d.number_of_pages_median || 0, isbn: isbn || pickIsbn(e.isbn) || pickIsbn(d.isbn), about, img: c > 0 ? `https://covers.openlibrary.org/b/id/${+c}-M.jpg` : ''};
+  return {...(sure.unsure ? {unsure: true} : {}), others: sure.others || [], title: d.title.trim(), author: (d.author_name || []).slice(0, 2).join(' and '), pages: d.number_of_pages_median || 0, isbn: isbn || pickIsbn(e.isbn) || pickIsbn(d.isbn), about, img: c > 0 ? `https://covers.openlibrary.org/b/id/${+c}-M.jpg` : ''};
 }
 // Open Library often writes a title like a sentence and adds the series in brackets.
 const small = /^(a|an|and|as|at|but|by|for|from|in|into|nor|of|on|or|the|to|with)$/, nicer = t => { t = String(t || '').trim(); const s = t.replace(/\s*\([^)]*\)?\s*$/, '') || t, w = s.split(' '); return w.length > 1 && !w.slice(1).some(x => /^\p{Lu}/u.test(x)) ? w.map((x, i) => i && small.test(x) && !/:$/.test(w[i - 1]) ? x : x.charAt(0).toUpperCase() + x.slice(1)).join(' ') : s };
@@ -49,13 +55,14 @@ async function archive(isbn) {
   return {title: nicer(String([].concat(d.title)[0]).split(/ [:/;] /)[0]).slice(0, 300), author: person([].concat(d.creator)[0]).slice(0, 200), pages: 0, isbn, about: '', img: ''};
 }
 // Barcodes that were found once are remembered on this device, so they never cost a lookup again.
-const known = (() => { try { return JSON.parse(localStorage.getItem('shelf-isbn')) || {} } catch { return {} } })();
-const learn = (isbn, r) => { delete known[isbn]; known[isbn] = [r.title, r.author, r.pages || 0, r.img || '']; const k = Object.keys(known); if (k.length > 2000) for (const x of k.slice(0, 200)) delete known[x]; try { localStorage.setItem('shelf-isbn', JSON.stringify(known)) } catch {} return r };
+const known = (() => { try { return JSON.parse(localStorage.getItem('shelf-isbn-2')) || {} } catch { return {} } })();
+try { localStorage.removeItem('shelf-isbn') } catch {}
+const learn = (isbn, r) => { if (r.unsure) return r; delete known[isbn]; known[isbn] = [r.title, r.author, r.pages || 0, r.img || '']; const k = Object.keys(known); if (k.length > 2000) for (const x of k.slice(0, 200)) delete known[x]; try { localStorage.setItem('shelf-isbn-2', JSON.stringify(known)) } catch {} return r };
 async function quick(isbn) {
   if (known[isbn]) { const [title, author, pages, img] = known[isbn]; return {title, author, pages, img, isbn, about: '', part: true} }
   hot = Date.now() + 8000; let off = 0, got = false; const miss = e => { if (e?.message !== 'quota') off++; console.error(e); return null };
   const shut = blocked(), first = (shut ? Promise.resolve(null) : open({title: '', author: ''}, isbn, SCAN)).then(r => r && {...r, title: nicer(r.title)}).catch(miss), late = Promise.race([first, nap(900)]);
-  const second = late.then(r => r || got || !cfg.booksKey ? null : search('isbn:' + isbn, true).then(l => { const v = l.find(x => nums(x)?.some(n => good(n) === isbn)) || l[0]; return v?.title ? {title: v.title.slice(0, 300), author: (v.authors || []).slice(0, 3).join(' and ').slice(0, 200), pages: v.pageCount || 0, isbn, about: tidy(v.description), img: String(v.imageLinks?.thumbnail || '').replace(/^http:/, 'https:').replace('&edge=curl', '')} : null })).catch(miss);
+  const second = late.then(r => r || got || !cfg.booksKey ? null : search('isbn:' + isbn, true).then(l => { const v = l.find(x => nums(x)?.some(n => good(n) === isbn)) || (l.length === 1 ? l[0] : null); return v?.title ? {title: v.title.slice(0, 300), author: (v.authors || []).slice(0, 3).join(' and ').slice(0, 200), pages: v.pageCount || 0, isbn, about: tidy(v.description), img: String(v.imageLinks?.thumbnail || '').replace(/^http:/, 'https:').replace('&edge=curl', '')} : null })).catch(miss);
   const third = late.then(r => r || got ? null : apple(isbn)).catch(miss), fourth = late.then(r => r || got ? null : archive(isbn)).catch(miss), need = p => p.then(r => { if (!r) throw 0; return r });
   try { return learn(isbn, {...await Promise.any([need(first), need(second), need(third), need(fourth)]), part: true}) } catch { if (off || shut || out()) throw Error(off || shut ? 'slow' : 'quota'); return null } finally { got = true; hot = Date.now() + 6000 }
 }
@@ -75,7 +82,7 @@ async function stock(a, q, scan) {
   return () => Object.values(all).sort((p, q) => (p.y || '9') < (q.y || '9') ? -1 : 1).slice(0, 110);
 }
 async function listings(b, scan) { const a = String(b.author || '').split(/ and |,|&/)[0].trim(), q = String(b.series || b.title).split(':')[0], k = norm(a) + '|' + norm(q); if (!a) return []; if (!shop.has(k)) { shop.set(k, stock(a, q, scan)); if (shop.size > 60) shop.delete(shop.keys().next().value) } return (await shop.get(k))() }
-window.LOOKUP = {low, blocked, out, nicer, good, same, listings, quick, fromStore, spent, find: async (b, isbn = '') => {
+window.LOOKUP = {check: isbn => open({title: '', author: ''}, isbn), low, blocked, out, nicer, good, same, listings, quick, fromStore, spent, find: async (b, isbn = '') => {
   const slow = open(b, isbn), one = p => Promise.allSettled([p]).then(r => r[0]), [g] = await Promise.all([one(google(b, isbn))]), o = await one(Promise.race([slow, new Promise((_, n) => setTimeout(() => n(Error('slow')), g.value ? 5000 : 12000))])); if (g.status === 'rejected') console.error(g.reason);
   if (o.status === 'rejected' && !g.value) throw o.reason; if (g.status === 'rejected' && !o.value) throw g.reason;
   const a = g.value || {}, z = o.value || {}, r = {title: String(z.title || a.title || '').slice(0, 300), author: String(z.author || a.author || '').slice(0, 200), pages: Math.min(9999, Math.max(0, Math.round(a.pages || z.pages || 0))), isbn: isbn || a.isbn || z.isbn || '', about: (a.about || '').length < 400 && (z.about || '').length > (a.about || '').length ? z.about : a.about || '', img: z.img || a.img || ''};
