@@ -225,13 +225,13 @@ function check() {
 $('at').oninput = $('aa').oninput = () => { check(); preview() };
 const busy = b => { $('busy').hidden = !b; $('af').hidden = b; $('rest').hidden = b }, tell = t => { $('an').textContent = t; $('an').hidden = false };
 let addLike = '';
-let pend = '', lastSt = '', andNext = false;
-function openAdd(got) { job++; tone = got?.isbn ? {got, scan: true} : {}; kinBox(null); $('af2').value = ''; $('busyT').textContent = 'Reading the cover…'; addLike = ''; $('at').value = $('aa').value = ''; $('as').innerHTML = radios('ast', got?.isbn && lastSt || (NAME[tab] ? tab : 'want')); const st = document.querySelector('[name=ast]:checked').value; $('alo').innerHTML = likes('ali', ''); $('al').hidden = !DONE(st); $('afl').textContent = st === 'dnf' ? 'Stopped on (optional)' : 'Finished on (optional)'; $('an').hidden = true; $('ag').checked = false; busy(false); preview(); if (!$('add').open) $('add').showModal(); check() }
+let pend = '', link = '', forRow = '', lastSt = '', andNext = false;
+function openAdd(got) { job++; forRow = ''; tone = got?.isbn ? {got, scan: true} : {}; kinBox(null); $('af2').value = ''; $('busyT').textContent = 'Reading the cover…'; addLike = ''; $('at').value = $('aa').value = ''; $('as').innerHTML = radios('ast', got?.isbn && lastSt || (NAME[tab] ? tab : 'want')); const st = document.querySelector('[name=ast]:checked').value; $('alo').innerHTML = likes('ali', ''); $('al').hidden = !DONE(st); $('afl').textContent = st === 'dnf' ? 'Stopped on (optional)' : 'Finished on (optional)'; $('an').hidden = true; $('ag').checked = false; busy(false); preview(); if (!$('add').open) $('add').showModal(); check() }
 $('as').onchange = e => { $('al').hidden = !DONE(e.target.value); $('afl').textContent = e.target.value === 'dnf' ? 'Stopped on (optional)' : 'Finished on (optional)' };
 $('alo').onchange = e => addLike = likeOf($('alo'), e);
-$('type').onclick = () => openAdd(); $('snap').onclick = () => $('cam').click(); $('pick').onclick = () => $('lib').click();
+$('type').onclick = () => openAdd(); $('snap').onclick = () => { pend = link = ''; $('cam').click() }; $('pick').onclick = () => { pend = link = ''; $('lib').click() };
 $('cam').onchange = $('lib').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return; const keep = pend; pend = ''; openAdd(keep ? {isbn: keep} : null); const me = job; let im;
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return; const keep = pend, line = link; pend = link = ''; openAdd(keep ? {isbn: keep} : null); forRow = line; const me = job; let im;
   try { im = await load(f) } catch { return tell('That photo wouldn’t open. Take it again, or type the book in.') }
   if (me !== job) return; busy(true);
   try {
@@ -253,7 +253,7 @@ $('af').onsubmit = e => { e.preventDefault(); const title = $('at').value.trim()
   const g = tone.got || {}, status = document.querySelector('[name=ast]:checked').value, id = put({title, author: $('aa').value.trim(), status, liked: DONE(status) ? addLike : '', after: DONE(status) && $('ag').checked ? 'out' : '', finished: DONE(status) ? $('af2').value : '', isbn: g.isbn || '', about: g.about || '', img: g.img || '', pages: g.pages || 0, looked: !!g.title && !g.part, color: tone.color || '', ink: tone.ink || '', ...(tone.kin ? {sorted: true, genre: tone.kin.genre, series: tone.kin.series, num: tone.kin.num, mates: tone.kin.mates} : {})}), late = !tone.kin && tone.kinP, more = andNext; andNext = false; if (tone.scan) lastSt = status;
   // Added before the series came back: it's filled in when it does.
   if (late) { sorting[id] = 1; late.then(k => { delete sorting[id]; const b = books.find(x => x.id === id); if (!k || !b || b.sorted) return; const p = {sorted: true, genre: b.genre || k.genre, series: k.series, num: k.num, mates: k.mates}; Object.assign(b, p); LIB.patch(id, p); draw(); if (cur === id) fill(b) }) }
-  $('add').close(); $('q').value = ''; if (tab !== 'all' && tab !== status) tab = status; draw(); if (more) $('bar').click();
+  const line = forRow; $('add').close(); $('q').value = ''; if (tab !== 'all' && tab !== status) tab = status; if (line) window.SHELF.sorted(line, id, title); draw(); if (more) $('bar').click(); else if (line) window.SHELF.sortNext();
   toast(`Added “${title}”.`, 'Open it', () => openBook(id)) };
 // Books from a pile are filled in one after another, series first, so the free services keep up.
 let queue = Promise.resolve(); const later = id => queue = queue.then(() => details(id)).then(() => { const b = books.find(x => x.id === id); return b && lookup(id, b.isbn || undefined) }).then(() => shade(id)).catch(e => console.error(e));
@@ -271,11 +271,11 @@ async function scanned(isbn, guess) {
 }
 // Nothing found: the cover almost always works, and the number is kept with it.
 function lost(isbn, t) {
-  tell(t + ' Snap the front cover and I’ll read it from there.'); const d = document.createElement('div'), b = document.createElement('button'), a = document.createElement('a'); d.className = 'acts2'; b.type = 'button'; b.className = 'go'; b.textContent = 'Snap the cover'; b.onclick = () => { pend = isbn; $('cam').click() };
+  tell(t + ' Snap the front cover and I’ll read it from there.'); const d = document.createElement('div'), b = document.createElement('button'), a = document.createElement('a'); d.className = 'acts2'; b.type = 'button'; b.className = 'go'; b.textContent = 'Snap the cover'; b.onclick = () => { pend = isbn; link = ''; $('cam').click() };
   a.href = 'https://www.amazon.com/s?k=' + isbn; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'See it on Amazon'; d.append(b, a); $('an').append(d);
 }
 const blank = {author: '', liked: '', after: '', notes: '', isbn: '', about: '', img: '', looked: false, sorted: false, series: '', num: 0, mates: [], pages: 0, genre: '', past: [], color: '', ink: '', started: '', finished: ''};
-window.SHELF = {twinOf, verdict, sorting: id => !!sorting[id], snap: n => { pend = n || ''; $('cam').click() }, blank, split, NAME, DONE, GONE, HAD, drip,books: () => books, esc, norm, last, cover, put, toast, openBook, today, scanned, load, small, blob, draw};
+window.SHELF = {twinOf, verdict, sorting: id => !!sorting[id], snap: (n, line, st) => { pend = n || ''; link = line || ''; if (st) lastSt = st; $('cam').click() }, blank, split, NAME, DONE, GONE, HAD, drip,books: () => books, esc, norm, last, cover, put, toast, openBook, today, scanned, load, small, blob, draw};
 
 // ---- version
 // Compares this copy with the one on the website, when the app opens, comes back into view, or Account is opened.
