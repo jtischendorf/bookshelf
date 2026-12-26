@@ -141,7 +141,7 @@ $('pc').onclick = () => { const n = rows.filter(bad).length; if (!confirm(`Clear
 let asking = null;
 const askDraw = () => {
   asking = pile && !review && rows.filter(r => bad(r) && !r.skip).pop() || null; $('scan').classList.toggle('asking', !!asking); $('pa').hidden = !asking; if (!asking) return;
-  const n = rows.indexOf(asking), over = n && rows[n - 1].t; $('paT').textContent = asking.s === 'lost' ? 'This one wasn’t found' : 'The book lists didn’t answer';
+  const n = rows.indexOf(asking), over = n && rows[n - 1].t; $('paT').textContent = asking.s === 'lost' || window.LOOKUP.out() ? 'This one wasn’t found' : 'The book lists didn’t answer';
   $('paW').innerHTML = n ? `It’s <strong>${n === 1 ? 'the book before the last one' : n + ' books back'}</strong>${over ? `, right before “${esc(over)}”` : ''}. Pull it out and take a picture of the cover.` : 'It’s the book you just scanned. Take a picture of the cover.';
 };
 $('paY').onclick = () => { const r = asking; if (!r) return; r.skip = true; again = false; saveRows(); $('scan').close(); S.snap(r.i, r.i, r.w) };
@@ -154,12 +154,12 @@ S.pileDraw = () => {
   const n = rows.filter(r => r.s === 'add').length, left = rows.filter(bad).length; $('fix').hidden = !left; $('fix').textContent = `${plural(left, 'scan')} to sort out`; $('pc').hidden = left < 2; askDraw(); if (!pile && !review) return;
   $('pn').textContent = review ? (left ? 'These aren’t on the shelf yet.' : 'All sorted out.') : rows.length ? `${plural(n, 'book')} added${left ? `, ${left} still to sort out` : ''}` : 'Scan the first book. You’ll hear a beep when it’s in.';
   $('pl').innerHTML = rows.map((r, i) => { if (review && !bad(r) && r.s !== 'look') return ''; const b = r.id && B.find(b => b.id === r.id), t = `<strong>${esc(r.t || 'ISBN ' + r.i)}</strong>`, act = (k, w, c = 'text') => `<button class="${c}" data-p="${k}" data-i="${i}">${w}</button>`;
-    const say = {look: 'Looking it up…', add: b ? (b.series ? `${b.num ? `Book ${b.num} of ${b.mates.length || '?'}` : 'Part of'} · ${esc(b.series)}.` : b.sorted ? 'Added.' : 'Added. Checking for a series…') : 'Added.', have: esc(r.m || ''), lost: 'Not in the book lists.', slow: 'The book lists didn’t answer.'}[r.s] + (bad(r) && r.aft ? ` Scanned right after “${esc(r.aft)}”.` : '');
+    const say = {look: 'Looking it up…', add: b ? (b.series ? `${b.num ? `Book ${b.num} of ${b.mates.length || '?'}` : 'Part of'} · ${esc(b.series)}.` : b.sorted ? 'Added.' : 'Added. Checking for a series…') : 'Added.', have: esc(r.m || ''), lost: 'Not in the book lists.', slow: window.LOOKUP.out() ? 'Not found yet. Google’s list is used up for today, so try again tomorrow or take a picture.' : 'The book lists didn’t answer.'}[r.s] + (bad(r) && r.aft ? ` Scanned right after “${esc(r.aft)}”.` : '');
     return `<li class="${r.s}"><i aria-hidden="true">${{look: '…', add: '✓', have: '='}[r.s] || '!'}</i><span>${t}<small>${say}${r.g && r.s === 'add' ? ' Check that this is the right book.' : ''}</small></span><span>${r.s === 'add' ? act('undo', 'Undo') : r.s === 'have' ? act('force', 'Add it') : bad(r) ? act('snap', 'Take a picture', 'go') + act('retry', 'Try again', 'plain') + act('drop', 'Remove', 'plain') : ''}</span></li>` }).join('');
 };
 const keepIt = (r, st = r.w || $('ps').value) => { r.id = S.put({title: r.t, author: r.a, status: st, isbn: r.i, about: r.b || '', img: r.c || '', pages: r.p || 0, looked: false}, true); r.s = 'add'; delete r.b; delete r.c };
 async function find(r, again) {
-  r.s = 'look'; S.pileDraw(); let x; try { x = await window.LOOKUP.quick(r.i) } catch (e) { console.error(e); if (!again) { await new Promise(f => setTimeout(f, 4000)); return find(r, true) } r.s = 'slow'; beep(false) }
+  r.s = 'look'; S.pileDraw(); let x; try { x = await window.LOOKUP.quick(r.i) } catch (e) { console.error(e); if (!again && e.message !== 'quota') { await new Promise(f => setTimeout(f, 3000)); return find(r, true) } r.s = 'slow'; beep(false) }
   if (r.s === 'look') { if (!x) { r.s = 'lost'; beep(false) } else { Object.assign(r, {t: x.title, a: x.author, b: x.about, c: x.img, p: x.pages}); const b = S.twinOf(x.title, x.author, r.i) || null, dup = rows.some(o => o !== r && o.s === 'add' && o.id && b?.id === o.id);
     const w = r.w || $('ps').value; if (b?.status === 'want' && w !== 'want') { r.id = b.id; r.s = 'add'; r.old = {status: b.status, isbn: b.isbn || ''}; LIB.patch(b.id, {status: w, isbn: r.i}) }
     else if (b) { const [h, m] = S.verdict(b, r.i); r.s = 'have'; r.m = dup ? 'Already in this pile. Another copy?' : `${h} ${m}`; beep(false); flash(false) } else keepIt(r) } }
