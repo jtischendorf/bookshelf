@@ -91,7 +91,7 @@ function info(b) {
 async function lookup(id, isbn) {
   const b = books.find(x => x.id === id); if (!LIB.live || !b || looking[id] === 'on') return; looking[id] = 'on'; const show = () => { const x = books.find(x => x.id === id); if (x && cur === id) info(x) }; show();
   try { const r = await window.LOOKUP.find(b, isbn), now = books.find(x => x.id === id); looking[id] = r ? '' : 'none'; if (!now) return;
-    const p = r ? {pages: now.pages || r.pages || 0, isbn: r.isbn || now.isbn || '', about: r.about || now.about || '', img: r.img || now.img || '', looked: true} : isbn ? {isbn, looked: true} : {looked: true}; Object.assign(now, p); LIB.patch(id, p); draw(); if (cur === id) $('bc').innerHTML = cover(now) } catch (e) { console.error(e); looking[id] = 'off' }
+    const p = r ? {pages: now.pages || r.pages || 0, isbn: r.isbn || now.isbn || '', about: r.about || now.about || '', img: r.img || now.img || '', looked: !r.partial} : isbn ? {isbn, looked: true} : {looked: true}; Object.assign(now, p); LIB.patch(id, p); draw(); if (cur === id) $('bc').innerHTML = cover(now) } catch (e) { console.error(e); looking[id] = 'off' }
   show(); shade(id);
 }
 // Takes the spine color from the web cover when there was no photo to take it from.
@@ -333,11 +333,11 @@ $('me').addEventListener('click', () => newest(true)); document.addEventListener
 // After an import, fills in details a few at a time so the free services aren't rushed.
 let dripT = 0, pause = 0;
 async function drip() {
-  clearTimeout(dripT); if (!LIB.live || !ready) return; const can = await LIB.canRead(), left = books.filter(b => !b.looked || (can && !b.sorted)); $('drip').hidden = left.length < 4 || pause > 3; $('drip').textContent = `Filling in details for ${left.length} books. You can keep using the app.`;
+  clearTimeout(dripT); if (!LIB.live || !ready) return; const can = await LIB.canRead(), dry = window.LOOKUP.out(), left = books.filter(b => (!b.looked && !dry) || (can && !b.sorted)); $('drip').hidden = left.length < 4 || pause > 3; $('drip').textContent = `Filling in details for ${left.length} books. You can keep using the app.`;
   // With nothing new to fill in, books whose series was missed, or was listed the old way, are checked again one by one.
   if (!left.length && can && !document.hidden && !document.querySelector('dialog[open]') && window.LOOKUP.spent() < 500) { const b = books.find(x => x.sorted && x.num !== -1 && !sorting[x.id] && !tried[x.id] && (x.series ? !seen[norm(x.series)] : !['Nonfiction', 'Memoir', 'Poetry'].includes(x.genre))); if (b) { await details(b.id, true, true); dripT = setTimeout(drip, tried[b.id] ? 5000 : 30000); return } }
   if (!left.length || pause > 3 || document.hidden) { dripT = setTimeout(drip, 20000); if (pause > 3 && navigator.onLine) pause -= .1; return }
-  const b = left[0]; if (!b.looked) { await lookup(b.id, b.isbn || undefined); pause = looking[b.id] === 'off' ? pause + 1 : 0 } else { await details(b.id, false, true); if (!books.find(x => x.id === b.id)?.sorted) { pause += 1; books.push(...books.splice(books.findIndex(x => x.id === b.id), 1)) } else pause = 0 }
+  const b = left[0]; if (!b.looked && !dry) { await lookup(b.id, b.isbn || undefined); pause = looking[b.id] === 'off' ? pause + 1 : 0 } else { await details(b.id, false, true); if (!books.find(x => x.id === b.id)?.sorted) { pause += 1; books.push(...books.splice(books.findIndex(x => x.id === b.id), 1)) } else pause = 0 }
   dripT = setTimeout(drip, pause ? 15000 : 4000);
 }
 setTimeout(drip, 6000);
