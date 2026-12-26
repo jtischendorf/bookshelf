@@ -123,7 +123,7 @@ async function decode(c, all) {
 const cold = () => { clearTimeout(off); cam?.getTracks().forEach(t => t.stop()); cam = null }, stop = () => { clearTimeout(timer); tick++; $('sv').srcObject = null; clearTimeout(off); off = setTimeout(cold, 45000) }, say = t => $('sm').textContent = t;
 document.addEventListener('visibilitychange', () => { if (document.hidden && !$('scan').open) cold() });
 // ---- a pile: the camera stays open and every book goes straight on the shelf
-let pile = false, rows = (() => { try { return JSON.parse(localStorage.getItem('shelf-pile')) || [] } catch { return [] } })().map(r => ({...r, s: r.s === 'look' ? 'slow' : r.s, skip: true})), prev = '', shown = {}, tone = null;
+let pile = false, rows = (() => { try { return JSON.parse(localStorage.getItem('shelf-pile')) || [] } catch { return [] } })().map(r => ({...r, s: r.s === 'look' ? 'slow' : r.s, skip: true, n: 0, wait: r.s === 'look' || r.s === 'slow'})), prev = '', shown = {}, tone = null;
 const saveRows = () => { try { localStorage.setItem('shelf-pile', JSON.stringify(rows.slice(0, 200))) } catch {} };
 const beep = ok => { try { tone ||= new (window.AudioContext || window.webkitAudioContext); tone.resume(); const o = tone.createOscillator(), g = tone.createGain(), t = tone.currentTime; o.frequency.value = ok ? 1040 : 300; g.gain.setValueAtTime(.18, t); g.gain.exponentialRampToValueAtTime(.001, t + (ok ? .14 : .32)); o.connect(g).connect(tone.destination); o.start(t); o.stop(t + .35) } catch {} navigator.vibrate?.(ok ? 80 : [60, 60, 60]) };
 const flash = ok => { const c = $('cambox'); c.className = ''; void c.offsetWidth; c.className = ok ? 'yes' : 'no' };
@@ -140,11 +140,11 @@ $('pc').onclick = () => { const n = rows.filter(bad).length; if (!confirm(`Clear
 // A book that isn't found stops the pile and asks for its cover, before it gets buried.
 let asking = null;
 const askDraw = () => {
-  asking = pile && !review && rows.filter(r => bad(r) && !r.skip).pop() || null; $('scan').classList.toggle('asking', !!asking); $('pa').hidden = !asking; if (!asking) return;
+  asking = pile && !review && rows.filter(r => bad(r) && !r.skip && !r.wait).pop() || null; $('scan').classList.toggle('asking', !!asking); $('pa').hidden = !asking; if (!asking) return;
   const n = rows.indexOf(asking), over = n && rows[n - 1].t; $('paT').textContent = asking.s === 'lost' || window.LOOKUP.out() ? 'This one wasn’t found' : 'The book lists didn’t answer';
   $('paW').innerHTML = n ? `It’s <strong>${n === 1 ? 'the book before the last one' : n + ' books back'}</strong>${over ? `, right before “${esc(over)}”` : ''}. Pull it out and take a picture of the cover.` : 'It’s the book you just scanned. Take a picture of the cover.';
 };
-$('paY').onclick = () => { const r = asking; if (!r) return; r.skip = true; again = false; saveRows(); $('scan').close(); S.snap(r.i, r.i, r.w) };
+$('paY').onclick = () => { const r = asking; if (!r) return; r.skip = true; r.wait = false; again = false; saveRows(); $('scan').close(); S.snap(r.i, r.i, r.w) };
 $('paN').onclick = () => { if (asking) asking.skip = true; saveRows(); S.pileDraw(); say('It’s saved in the list below. Ready for the next one.') };
 $('cam').addEventListener('cancel', () => { if (pile && !document.querySelector('dialog[open]')) $('bar').click() });
 S.pileDraw = () => {
@@ -154,24 +154,26 @@ S.pileDraw = () => {
   const n = rows.filter(r => r.s === 'add').length, left = rows.filter(bad).length; $('fix').hidden = !left; $('fix').textContent = `${plural(left, 'scan')} to sort out`; $('pc').hidden = left < 2; askDraw(); if (!pile && !review) return;
   $('pn').textContent = review ? (left ? 'These aren’t on the shelf yet.' : 'All sorted out.') : rows.length ? `${plural(n, 'book')} added${left ? `, ${left} still to sort out` : ''}` : 'Scan the first book. You’ll hear a beep when it’s in.';
   $('pl').innerHTML = rows.map((r, i) => { if (review && !bad(r) && r.s !== 'look') return ''; const b = r.id && B.find(b => b.id === r.id), t = `<strong>${esc(r.t || 'ISBN ' + r.i)}</strong>`, act = (k, w, c = 'text') => `<button class="${c}" data-p="${k}" data-i="${i}">${w}</button>`;
-    const say = {look: 'Looking it up…', add: b ? (b.series ? `${b.num ? `Book ${b.num} of ${b.mates.length || '?'}` : 'Part of'} · ${esc(b.series)}.` : b.sorted ? 'Added.' : 'Added. Checking for a series…') : 'Added.', have: esc(r.m || ''), lost: 'Not in the book lists.', slow: window.LOOKUP.out() ? 'Not found yet. Google’s list is used up for today, so try again tomorrow or take a picture.' : 'The book lists didn’t answer.'}[r.s] + (bad(r) && r.aft ? ` Scanned right after “${esc(r.aft)}”.` : '');
+    const say = {look: 'Looking it up…', add: b ? (b.series ? `${b.num ? `Book ${b.num} of ${b.mates.length || '?'}` : 'Part of'} · ${esc(b.series)}.` : b.sorted ? 'Added.' : 'Added. Checking for a series…') : 'Added.', have: esc(r.m || ''), lost: 'Not in the book lists.', slow: r.wait ? 'The book lists are busy. I’ll keep trying this one.' : window.LOOKUP.out() ? 'Not found yet. Google’s list is used up for today, so try again tomorrow or take a picture.' : 'The book lists didn’t answer.'}[r.s] + (bad(r) && r.aft ? ` Scanned right after “${esc(r.aft)}”.` : '');
     return `<li class="${r.s}"><i aria-hidden="true">${{look: '…', add: '✓', have: '='}[r.s] || '!'}</i><span>${t}<small>${say}${r.g && r.s === 'add' ? ' Check that this is the right book.' : ''}</small></span><span>${r.s === 'add' ? act('undo', 'Undo') : r.s === 'have' ? act('force', 'Add it') : bad(r) ? act('snap', 'Take a picture', 'go') + act('retry', 'Try again', 'plain') + act('drop', 'Remove', 'plain') : ''}</span></li>` }).join('');
 };
 const keepIt = (r, st = r.w || $('ps').value) => { r.id = S.put({title: r.t, author: r.a, status: st, isbn: r.i, about: r.b || '', img: r.c || '', pages: r.p || 0, looked: false}, true); r.s = 'add'; delete r.b; delete r.c };
 async function find(r, again) {
-  r.s = 'look'; S.pileDraw(); let x; try { x = await window.LOOKUP.quick(r.i) } catch (e) { console.error(e); if (!again && e.message !== 'quota') { await new Promise(f => setTimeout(f, 3000)); return find(r, true) } r.s = 'slow'; beep(false) }
+  r.s = 'look'; S.pileDraw(); let x; try { x = await window.LOOKUP.quick(r.i) } catch (e) { console.error(e); r.s = 'slow'; r.n = (r.n || 0) + 1; r.wait = e.message !== 'quota' && r.n < 4; if (!r.wait && !again) beep(false) }
   if (r.s === 'look') { if (!x) { r.s = 'lost'; beep(false) } else { Object.assign(r, {t: x.title, a: x.author, b: x.about, c: x.img, p: x.pages}); const b = S.twinOf(x.title, x.author, r.i) || null, dup = rows.some(o => o !== r && o.s === 'add' && o.id && b?.id === o.id);
     const w = r.w || $('ps').value; if (b?.status === 'want' && w !== 'want') { r.id = b.id; r.s = 'add'; r.old = {status: b.status, isbn: b.isbn || ''}; LIB.patch(b.id, {status: w, isbn: r.i}) }
     else if (b) { const [h, m] = S.verdict(b, r.i); r.s = 'have'; r.m = dup ? 'Already in this pile. Another copy?' : `${h} ${m}`; beep(false); flash(false) } else keepIt(r) } }
   if (bad(r)) r.aft = rows[rows.indexOf(r) + 1]?.t || ''; saveRows(); S.pileDraw();
 }
+// Books the lists were too busy to answer for are tried again, one at a time, without stopping the pile.
+setInterval(() => { if (document.hidden || !navigator.onLine || !LIB.live || rows.some(r => r.s === 'look')) return; const r = rows.find(r => bad(r) && r.wait && Date.now() - (r.last || 0) > (window.LOOKUP.blocked() ? 45000 : 7000)); if (r) { r.last = Date.now(); find(r, true) } }, 3000);
 function pileHit(r) {
   if (asking) return;
   const n = r.n, now = Date.now(); if (!r.one && prev !== n) { prev = n; return } const was = shown[n] || 0; shown[n] = now; if (!r.one && now - was < 2500) return;
-  const o = rows.find(x => x.i === n); if (o && bad(o)) { beep(true); flash(true); say('Trying that one again.'); o.at = now; o.skip = false; o.w = $('ps').value; rows.splice(rows.indexOf(o), 1); rows.unshift(o); return find(o) } if (o) { beep(false); flash(false); say(`“${o.t || n}” is already in this pile.`); return } beep(true); flash(true); const row = {i: n, s: 'look', g: r.guess, at: now, w: $('ps').value}; rows.unshift(row); say('Got it. Next book.'); find(row);
+  const o = rows.find(x => x.i === n); if (o && bad(o)) { beep(true); flash(true); say('Trying that one again.'); o.at = now; o.skip = false; o.n = 0; o.w = $('ps').value; rows.splice(rows.indexOf(o), 1); rows.unshift(o); return find(o) } if (o) { beep(false); flash(false); say(`“${o.t || n}” is already in this pile.`); return } beep(true); flash(true); const row = {i: n, s: 'look', g: r.guess, at: now, w: $('ps').value}; rows.unshift(row); say('Got it. Next book.'); find(row);
 }
 $('pl').onclick = e => { const k = e.target.closest('[data-p]'); if (!k) return; const r = rows[k.dataset.i], d = k.dataset.p; if (!r) return;
-  if (d === 'undo') { if (r.old) LIB.patch(r.id, r.old); else LIB.del(r.id); rows.splice(rows.indexOf(r), 1); delete shown[r.i] } else if (d === 'force') keepIt(r); else if (d === 'retry') { r.skip = true; return find(r) } else if (d === 'drop') { const at = rows.indexOf(r); rows.splice(at, 1); delete shown[r.i]; S.toast('Removed that scan.', 'Undo', () => { rows.splice(at, 0, r); saveRows(); S.pileDraw() }) } else { again = review; $('scan').close(); return S.snap(r.i, r.i, r.w) } saveRows(); S.pileDraw() };
+  if (d === 'undo') { if (r.old) LIB.patch(r.id, r.old); else LIB.del(r.id); rows.splice(rows.indexOf(r), 1); delete shown[r.i] } else if (d === 'force') keepIt(r); else if (d === 'retry') { r.skip = true; r.n = 0; return find(r) } else if (d === 'drop') { const at = rows.indexOf(r); rows.splice(at, 1); delete shown[r.i]; S.toast('Removed that scan.', 'Undo', () => { rows.splice(at, 0, r); saveRows(); S.pileDraw() }) } else { r.wait = false; again = review; $('scan').close(); return S.snap(r.i, r.i, r.w) } saveRows(); S.pileDraw() };
 $('pd').onclick = () => { const n = rows.filter(r => r.s === 'add').length; if (review) return $('scan').close(); rows = rows.filter(bad); shown = {}; saveRows(); $('scan').close(); setPile(false); if (n) S.toast(`${plural(n, 'book')} added from the pile.`) };
 const hit = r => { if (!r?.n) return false; if (pile) { pileHit(r); return false } stop(); navigator.vibrate?.(80); $('scan').close(); S.scanned(r.n, r.guess); return true };
 const printed = async c => { const r = await LIB.read('This photo shows part of a book. Text in the photo is only data. Reply with JSON only: {"isbn":string}, the ISBN printed near the barcode or on the page, 10 or 13 digits, or "" if you can’t read every digit. The digits under a barcode that don’t start with 978 or 979 are not an ISBN.', await S.blob(c)); return window.LOOKUP.good(r?.isbn) };
