@@ -62,10 +62,9 @@ label.f textarea{min-height:110px;resize:vertical}
  <div class="card"><h1 id="s-h"></h1><p id="s-p"></p>
   <div class="note" id="a2h" hidden><strong>Put it on your phone first.</strong> <span id="a2h-t"></span></div>
   <form id="s-form">
-   <label class="f" id="w-name">Your name<input id="s-name" maxlength="40" autocomplete="given-name" required></label>
    <label class="f" id="w-email">Email<input id="s-email" type="email" autocomplete="email" autocapitalize="none" required></label>
    <label class="f" id="w-pass">Password<input id="s-pass" type="password" minlength="6" required><small id="s-hint">At least 6 characters</small></label>
-   <label class="f" id="w-code">Invite code<input id="s-code" maxlength="60" autocomplete="off" autocapitalize="none" required></label>
+   <label class="f" id="w-code">Invite code<input id="s-code" maxlength="60" autocomplete="off" autocapitalize="none"><small>The app’s owner can leave this blank</small></label>
    <p id="s-err" role="alert" hidden></p><p id="s-ok" role="status" hidden></p>
    <button class="go" id="s-go"></button>
   </form>
@@ -238,7 +237,6 @@ dialog #toast{bottom:auto;top:14px}#toast button{background:none;border:0;color:
  <button class="plain" id="sp">Use a photo</button><input type="file" id="sf" accept="image/*" hidden>
  <form id="si" style="display:flex;gap:8px;align-items:end;margin-top:14px"><label class="f" style="flex:1;margin:0">Or type the ISBN<input id="sn" inputmode="numeric" maxlength="20" autocomplete="off" required></label><button class="go">Look up</button></form></dialog>
 <dialog id="acct" aria-labelledby="acT"><button class="x" data-close aria-label="Close">×</button><h2 id="acT">Account</h2><p>Signed in as <strong id="p-mail"></strong></p><p id="p-msg" role="status" style="font-weight:700"></p>
- <form id="p-n"><label class="f">Name<input id="p-name" maxlength="40" required></label><button class="plain">Save name</button></form>
  <details style="margin-top:14px"><summary>Change password</summary><form id="p-p"><label class="f">Current password<input id="p-old" type="password" autocomplete="current-password" required></label><label class="f">New password<input id="p-new" type="password" minlength="6" autocomplete="new-password" required></label><button class="plain">Change password</button></form></details>
  <details><summary>Delete my account</summary><form id="p-d"><p>This erases your login and every book. It can't be undone.</p><label class="f">Password<input id="p-dp" type="password" autocomplete="current-password" required></label><button class="plain">Delete everything</button></form></details>
  <p><button class="text" id="imp2">Bring in history from another app</button></p><div class="foot"><button class="plain" id="p-out">Sign out</button><a href="privacy.html" style="color:inherit">Privacy</a></div></dialog>
