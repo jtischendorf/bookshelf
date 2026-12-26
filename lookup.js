@@ -28,7 +28,19 @@ async function open(b, isbn) {
   if (/^\/works\/\w+$/.test(d.key || '')) try { const w = await get(O + d.key + '.json'); about = tidy(w.description?.value || w.description) } catch (x) { console.error(x) }
   return {title: d.title.trim(), author: (d.author_name || []).slice(0, 2).join(' and '), pages: d.number_of_pages_median || 0, isbn: isbn || pickIsbn(e.isbn) || pickIsbn(d.isbn), about, img: c > 0 ? `https://covers.openlibrary.org/b/id/${+c}-M.jpg` : ''};
 }
-window.LOOKUP = {good, same, find: async (b, isbn = '') => {
+// What's really for sale by this author today, so new books in a series aren't missed. Titles only out in the future are left out.
+const HINT = /\b(series|sequel|prequel|trilogy|saga|instal?lment|stand-?alone|novella|short story|book (\d+|one|two|three|four|five|six|seven|eight|nine|ten)|(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|final|next|latest) (book|novel|chapter|entry))\b/i;
+async function listings(b, light) {
+  const a = String(b.author || '').split(/ and |,|&/)[0].trim(), now = new Date().toISOString().slice(0, 10), all = {}; if (!a) return [];
+  const add = (t, sub, d, about) => { const k = head(t); if (!k) return; const x = all[k] ||= {t: '', hint: '', d: '', y: ''}; t = t.trim(); if (!x.t || (/^the /i.test(t) && !/^the /i.test(x.t))) x.t = t;
+    for (const s of [sub, ...tidy(about).split(/(?<=[.!?])\s+|\n/)]) if (s && HINT.test(s) && x.hint.length < 220 && !x.hint.includes(s.trim().slice(0, 40))) x.hint += (x.hint ? ' / ' : '') + s.trim().slice(0, 160);
+    d = String(d || '').slice(0, 10); const f = d.length === 10 ? 'd' : 'y'; if (d && (!x[f] || d < x[f])) x[f] = d };
+  const g = q => cfg.booksKey && !light ? get(`${G}?q=${encodeURIComponent(q)}&maxResults=40&printType=books&langRestrict=en&${K()}`).then(r => (r.items || []).map(x => x.volumeInfo).filter(v => /^en/.test(v.language || 'en') && by(v.authors, a)).forEach(v => add(v.title || '', v.subtitle, v.publishedDate, v.description))) : null;
+  await Promise.allSettled([g(`"${(b.series || b.title).split(':')[0]}" inauthor:"${a}"`), g(`inauthor:"${a}"`),
+    get(`${O}/search.json?author=${encodeURIComponent(a)}&limit=60&fields=title,author_name,first_publish_year,language`).then(r => (r.docs || []).filter(x => (!x.language || x.language.includes('eng')) && by(x.author_name, a) && x.author_name?.length < 5).forEach(x => add(x.title, '', x.first_publish_year)))]);
+  return Object.values(all).map(x => ({t: x.t, hint: x.hint, d: x.d || x.y})).filter(x => !x.d || x.d <= now).slice(0, 90);
+}
+window.LOOKUP = {good, same, listings, find: async (b, isbn = '') => {
   const [g, o] = await Promise.allSettled([google(b, isbn), open(b, isbn)]); if (g.status === 'rejected') console.error(g.reason);
   if (o.status === 'rejected' && !g.value) throw o.reason;
   const a = g.value || {}, z = o.value || {}, r = {title: String(z.title || a.title || '').slice(0, 300), author: String(z.author || a.author || '').slice(0, 200), pages: Math.min(9999, Math.max(0, Math.round(a.pages || z.pages || 0))), isbn: isbn || a.isbn || z.isbn || '', about: (a.about || '').length < 400 && (z.about || '').length > (a.about || '').length ? z.about : a.about || '', img: z.img || a.img || ''};
