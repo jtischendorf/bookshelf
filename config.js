@@ -8,7 +8,7 @@ window.SHELF_CONFIG = {
     appId: "1:48178628355:web:b3a23e68237af084618b36"
   },
   coverKey: "6LenvVAuAAAAAAdo3P4B_zknrDW0USdJgqphNXzW",                          // the site key from "Turn on cover reading"
-  coverModel: "gemini-3.5-flash-lite",   // the Google model that reads covers
+  coverModel: "gemini-3.5-flash-lite", backupModel: "gemini-3.1-flash-lite",   // the Google model that reads covers
   booksKey: "AIzaSyA0t_d_pvr4AfaKKyvA_kRJNqDeaKpVF44",   // Google Books, from the My Bookshelf project. Only works on jtischendorf.github.io
   contactEmail: ""
 };
