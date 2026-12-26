@@ -1,0 +1,14 @@
+// Paste the values Firebase shows you (SETUP.md) between the quotes.
+// These are meant to be public. The rules you publish in Firebase protect everyone's shelf.
+window.SHELF_CONFIG = {
+  firebase: {
+    apiKey: "AIzaSyCS_3QPkE5Q-eyL5-Py7j0_3FmHnzLvhgA",
+    authDomain: "my-bookshelf-2dd43.firebaseapp.com",
+    projectId: "my-bookshelf-2dd43",
+    appId: "1:48178628355:web:b3a23e68237af084618b36"
+  },
+  coverKey: "6LenvVAuAAAAAAdo3P4B_zknrDW0USdJgqphNXzW",                          // the site key from "Turn on cover reading"
+  coverModel: "gemini-3.5-flash-lite",   // the Google model that reads covers
+  booksKey: "AIzaSyA0t_d_pvr4AfaKKyvA_kRJNqDeaKpVF44",   // Google Books, from the My Bookshelf project. Only works on jtischendorf.github.io
+  contactEmail: ""
+};
