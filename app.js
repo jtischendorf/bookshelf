@@ -342,7 +342,7 @@ function lost(isbn, t) {
   a.href = 'https://www.amazon.com/s?k=' + isbn; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'See it on Amazon'; d.append(b, a); $('an').append(d);
 }
 const blank = {author: '', liked: '', after: '', notes: '', isbn: '', about: '', img: '', looked: false, sorted: false, series: '', num: 0, mates: [], sets: [], pages: 0, genre: '', past: [], color: '', ink: '', started: '', finished: ''};
-window.SHELF = {setNames, pickSets, addSets, names, twinOf, verdict, readCover, hex, sorting: id => !!sorting[id], snap: (n, line, st, sets) => { snapSets = sets || []; pend = n || ''; link = line || ''; if (st) lastSt = st; $('cam').click() }, blank, split, NAME, DONE, GONE, HAD, drip,books: () => books, esc, norm, last, cover, put, toast, openBook, today, scanned, load, small, blob, draw};
+window.SHELF = {putSets: (id, sets) => setBook(id, {sets}), setNames, pickSets, addSets, names, twinOf, verdict, readCover, hex, sorting: id => !!sorting[id], snap: (n, line, st, sets) => { snapSets = sets || []; pend = n || ''; link = line || ''; if (st) lastSt = st; $('cam').click() }, blank, split, NAME, DONE, GONE, HAD, drip,books: () => books, esc, norm, last, cover, put, toast, openBook, today, scanned, load, small, blob, draw};
 
 // ---- version
 // Compares this copy with the one on the website, when the app opens, comes back into view, or Account is opened.
