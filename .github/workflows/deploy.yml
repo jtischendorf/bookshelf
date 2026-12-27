@@ -30,4 +30,6 @@ jobs:
           echo '{"hosting": {"site": "thebookroom", "public": "public", "headers": [{"source": "**", "headers": [{"key": "Cache-Control", "value": "no-cache"}, {"key": "X-Content-Type-Options", "value": "nosniff"}]}]}}' > firebase.json
           printf '%s' "$KEY" > ../key.json
           trap 'rm -f ../key.json' EXIT
+          # The log is public, so this only says whether the key is for this app.
+          node -e 'let k; try { k = JSON.parse(require("fs").readFileSync("../key.json", "utf8")) } catch { console.log("FIREBASE_DEPLOY_KEY is not a complete key file. Copy everything in the file, from the first { to the last }."); process.exit(1) } if (k.project_id !== "my-bookshelf-2dd43") { console.log("FIREBASE_DEPLOY_KEY belongs to a different project. Use the key made in My Bookshelf."); process.exit(1) } console.log("The key is for My Bookshelf.")'
           GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/key.json" npx --yes firebase-tools@16.0.1 deploy --only hosting --project my-bookshelf-2dd43 --non-interactive
