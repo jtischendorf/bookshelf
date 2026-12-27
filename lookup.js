@@ -2,7 +2,7 @@
 {
 const cfg = window.SHELF_CONFIG || {}, G = 'https://www.googleapis.com/books/v1/volumes', O = 'https://openlibrary.org';
 // Google's free allowance is 1,000 lookups a day, counted from midnight in California. Synopses and series stop at KEEP, so the rest is only for scanning.
-const KEEP = 600, day = () => new Date().toISOString().slice(0, 10), gday = () => new Date().toLocaleDateString('en-CA', {timeZone: 'America/Los_Angeles'}), spent = () => { try { const [d, n] = (localStorage.getItem('shelf-day') || '').split(' '); return d === gday() ? +n : 0 } catch { return 0 } };
+const KEEP = cfg.helper ? 300 : 600, day = () => new Date().toISOString().slice(0, 10), gday = () => new Date().toLocaleDateString('en-CA', {timeZone: 'America/Los_Angeles'}), spent = () => { try { const [d, n] = (localStorage.getItem('shelf-day') || '').split(' '); return d === gday() ? +n : 0 } catch { return 0 } };
 // Google's day starts over at midnight in California. Once it says the day's lookups are gone, it isn't asked again until then.
 const nap = ms => new Promise(r => setTimeout(r, ms)), out = () => { try { return Date.now() < +localStorage.getItem('shelf-out') } catch { return false } };
 const usedUp = perDay => { let ms = 6e4; if (perDay) { const [h, m] = new Date().toLocaleTimeString('en-GB', {timeZone: 'America/Los_Angeles'}).split(':').map(Number); ms = (1440 - h * 60 - m + 5) * 6e4 } try { localStorage.setItem('shelf-out', Date.now() + ms) } catch {} };
@@ -92,7 +92,9 @@ async function stock(a, q, scan) {
   return () => Object.values(all).sort((p, q) => (p.y || '9') < (q.y || '9') ? -1 : 1).slice(0, 110);
 }
 async function listings(b, scan) { const a = String(b.author || '').split(/ and |,|&/)[0].trim(), q = String(b.series || b.title).split(':')[0], k = norm(a) + '|' + norm(q); if (!a) return []; if (!shop.has(k)) { shop.set(k, stock(a, q, scan)); if (shop.size > 60) shop.delete(shop.keys().next().value) } return (await shop.get(k))() }
-window.LOOKUP = {seek, check: isbn => open({title: '', author: ''}, isbn), low, blocked, out, nicer, good, same, listings, quick, fromStore, spent, find: async (b, isbn = '') => {
+// The helper starts from an empty browser each time, so it's told how much of today's allowance it has used already.
+const resume = (d, n) => { try { localStorage.setItem('shelf-day', gday() + ' ' + (d === gday() ? n || 0 : 0)) } catch {} }, todayUsed = () => ({day: gday(), used: spent()});
+window.LOOKUP = {resume, today: todayUsed, seek, check: isbn => open({title: '', author: ''}, isbn), low, blocked, out, nicer, good, same, listings, quick, fromStore, spent, find: async (b, isbn = '') => {
   const slow = open(b, isbn), one = p => Promise.allSettled([p]).then(r => r[0]), [g] = await Promise.all([one(google(b, isbn))]), o = await one(Promise.race([slow, new Promise((_, n) => setTimeout(() => n(Error('slow')), g.value ? 5000 : 12000))])); if (g.status === 'rejected') console.error(g.reason);
   if (o.status === 'rejected' && !g.value) throw o.reason; if (g.status === 'rejected' && !o.value) throw g.reason;
   const a = g.value || {}, z = o.value || {}, r = {title: String(z.title || a.title || '').slice(0, 300), author: String(z.author || a.author || '').slice(0, 200), pages: Math.min(9999, Math.max(0, Math.round(a.pages || z.pages || 0))), isbn: isbn || a.isbn || z.isbn || '', about: (a.about || '').length < 400 && (z.about || '').length > (a.about || '').length ? z.about : a.about || '', img: z.img || a.img || ''};
