@@ -29,6 +29,19 @@ LIB.live = live; LIB.on = f => heard = f; LIB.onInfo = f => told = f;
 // Goals, saved recommendations and hidden ones.
 LIB.info = (k, d) => { if (live) F.setDoc(F.doc(fs, 'users', uid, 'info', k), d).catch(bad); else { facts[k] = d; keep('shelf-facts-2', JSON.stringify(facts)); told({...facts}) } };
 
+// ---- the background helper. It asks only for books that still need details, and never for notes, likes or dates.
+const helpRef = () => F.doc(fs, 'config', 'helper'), WANTS = ['title', 'author', 'status', 'isbn', 'about', 'img', 'color', 'pages', 'genre', 'looked', 'sorted', 'series', 'num', 'mates'];
+const open = v => 'arrayValue' in v ? (v.arrayValue.values || []).map(open) : 'mapValue' in v ? opened(v.mapValue.fields) : 'integerValue' in v ? +v.integerValue : 'nullValue' in v ? null : Object.values(v)[0], opened = f => Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [k, open(v)]));
+const need = {from: [{collectionId: 'books'}], where: {compositeFilter: {op: 'OR', filters: ['looked', 'sorted'].map(k => ({fieldFilter: {field: {fieldPath: k}, op: 'EQUAL', value: {booleanValue: false}}}))}}};
+const askDb = async (u, what, body) => { const r = await fetch(`https://firestore.googleapis.com/v1/projects/${cfg.firebase.projectId}/databases/(default)/documents/users/${u}:${what}`, {method: 'POST', headers: {Authorization: 'Bearer ' + await auth.currentUser.getIdToken(), 'Content-Type': 'application/json'}, body: JSON.stringify(body)}); if (!r.ok) throw Error('The helper can’t open the shelves (' + r.status + '). Check the database rules.'); return r.json() };
+if (live) LIB.helper = {
+  on: async () => { const s = await F.getDocFromServer(helpRef()).catch(() => null), d = s?.data(); return d?.uid === auth.currentUser?.uid ? d : null },
+  readers: async () => (await F.getDocs(F.collection(fs, 'members'))).docs.map(d => d.id).filter(id => id !== auth.currentUser.uid),
+  waiting: async u => +((await askDb(u, 'runAggregationQuery', {structuredAggregationQuery: {structuredQuery: need, aggregations: [{alias: 'n', count: {}}]}}))[0]?.result?.aggregateFields?.n?.integerValue || 0),
+  visit: async u => { stop?.(); stop2?.(); stop = stop2 = null; const l = (await askDb(u, 'runQuery', {structuredQuery: {...need, select: {fields: WANTS.map(fieldPath => ({fieldPath}))}, limit: 12}})).filter(x => x.document).map(x => ({...opened(x.document.fields), id: x.document.name.split('/').pop()})); uid = u; heard(l); return l },
+  saved: () => wait(F.waitForPendingWrites(fs), 15000), done: d => F.updateDoc(helpRef(), d)
+};
+
 // ---- reading a photo. Google's model on the real site, Claude in the preview.
 const claude = !live && window.claude?.use ? window.claude.use('sample').catch(() => null) : Promise.resolve(null);
 const b64 = b => new Promise((ok, no) => { const r = new FileReader; r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(b) });
@@ -118,12 +131,22 @@ $('o-c').onsubmit = async e => { e.preventDefault(); const v = $('o-code').value
   e.submitter && (e.submitter.disabled = true); try { await F.setDoc(access(), {code: v}); code = v; tell(anyone ? 'Saved. It isn’t needed while anyone can join.' : 'Saved. New readers need this code to join.') } catch (x) { console.error(x); tell(plain(x)) } e.submitter && (e.submitter.disabled = false) };
 $('o-inv').onclick = async () => { if (!code && !anyone) return tell('Save an invite code first.'); const t = `Here’s your bookshelf app: ${location.origin + location.pathname}${anyone ? '' : '\nYour invite code: ' + code}`;
   try { await navigator.clipboard.writeText(t); tell('Invite copied. Paste it into a text or email.') } catch { tell(t) } };
+// One account can keep everyone's books filled in while the app is closed. A scheduled job on GitHub signs in as it.
+let folks = [], aide = null; const nameOf = id => folks.find(r => r.id === id)?.email || 'a reader who left';
+function showAide() {
+  const on = !!aide?.uid, t = aide?.ran && new Date(aide.ran).toLocaleString(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}); $('o-hx').hidden = !on; $('o-h').hidden = on;
+  $('o-hs').textContent = !on ? 'Off. Books are only filled in while someone has the app open.' : !t ? `On, using ${nameOf(aide.uid)}. It hasn’t run yet.` : Date.now() - aide.ran > 864e5 ? `It hasn’t run since ${t}. Check the Actions page on GitHub.` : `On, using ${nameOf(aide.uid)}. Last ran ${t} and filled in ${aide.did === 1 ? '1 book' : (aide.did || 0) + ' books'}. ${aide.left ? aide.left + ' still waiting.' : 'Nothing is waiting.'}`;
+}
+$('o-h').onsubmit = async e => { e.preventDefault(); const m = $('o-he').value.trim().toLowerCase(), r = folks.find(r => (r.email || '').toLowerCase() === m); if (!r) return tell('No reader here has that email. Create the helper’s account first.'); if (r.id === uid) return tell('Use a separate account, not your own.');
+  if (!confirm(`Make ${r.email} the background helper? That account will be able to open every reader’s shelf.`)) return; tell(''); try { await F.setDoc(helpRef(), {uid: r.id}); aide = {uid: r.id}; $('o-he').value = ''; await readers() } catch (x) { console.error(x); tell(plain(x)) } };
+$('o-hx').onclick = async () => { try { await F.deleteDoc(helpRef()); aide = null; tell('The background helper is off.'); await readers() } catch (x) { console.error(x); tell(plain(x)) } };
 async function readers() {
   const box = $('o-l'); try {
     const all = (await F.getDocs(F.collection(fs, 'members'))).docs.map(d => ({id: d.id, ref: d.ref, ...d.data()})).sort((a, b) => (b.id === uid) - (a.id === uid) || (a.joined || 0) - (b.joined || 0));
+    folks = all; aide = (await F.getDocFromServer(helpRef()).catch(() => null))?.data() || null; showAide();
     $('o-n').textContent = all.length === 1 ? '1 reader' : all.length + ' readers';
     box.replaceChildren(...all.map(r => { const li = document.createElement('li'), s = document.createElement('span'), n = document.createElement('small'); s.textContent = r.email || 'Email shows the next time they open the app';
-      n.textContent = [r.id === uid && 'You', r.joined && 'Joined ' + new Date(r.joined).toLocaleDateString(undefined, {month: 'short', day: 'numeric', year: 'numeric'})].filter(Boolean).join(', '); s.append(n); li.append(s);
+      n.textContent = [r.id === uid && 'You', r.id === aide?.uid && 'Background helper', r.joined && 'Joined ' + new Date(r.joined).toLocaleDateString(undefined, {month: 'short', day: 'numeric', year: 'numeric'})].filter(Boolean).join(', '); s.append(n); li.append(s);
       if (r.id !== uid) { const b = document.createElement('button'); b.type = 'button'; b.className = 'plain'; b.textContent = 'Remove'; b.setAttribute('aria-label', 'Remove ' + (r.email || 'this reader')); let sure = false;
         b.onclick = async () => { if (!sure) { sure = true; b.textContent = 'Tap again to remove'; b.removeAttribute('aria-label'); return } b.disabled = true;
           try { await F.deleteDoc(r.ref); await readers(); tell(anyone ? 'Removed. They can rejoin while anyone can join.' : 'Removed. Change the invite code so they can’t rejoin.') } catch (x) { console.error(x); b.disabled = false; tell(plain(x)) } }; li.append(b) }
