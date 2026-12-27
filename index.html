@@ -109,7 +109,7 @@ label.f textarea{min-height:110px;resize:vertical}
 <div class="lip"></div>
 <style>
 main{background:var(--back);padding-bottom:60px;color:#fff}
-#pre{margin:0;padding-top:16px}
+#pre{margin:0;padding-top:16px}#moved{margin:16px 0 0;padding:14px 16px;border-radius:16px;border:2px solid var(--sun);background:color-mix(in srgb,var(--sun) 16%,var(--paper));color:var(--ink)}#moved[hidden]{display:none}#moved a{display:block;width:max-content;margin-top:12px;padding:10px 18px;border-radius:12px;background:var(--sun);color:#33101f;font-weight:700;text-decoration:none}
 #setB{color:#fff;margin:14px 0 0}#setB h2{font:600 28px/1.1 Fraunces,Georgia,serif;margin:6px 0 2px;overflow-wrap:anywhere}#setB p{margin:0 0 4px}#setB .text{color:#fff;min-height:44px;padding:0;margin-right:16px}.sets{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px;padding-top:18px}.sets button{display:flex;flex-direction:column;text-align:left;border:0;border-radius:14px;background:var(--paper);color:var(--ink);padding:14px;min-width:0}.sets strong{display:block;font:600 19px/1.15 Fraunces,Georgia,serif;overflow-wrap:anywhere}.sets small{font-size:15px;color:var(--soft)}.fan{display:flex;height:92px;margin-bottom:12px;overflow:hidden}.fan .cv{flex:none;zoom:.6;margin-right:-52px;box-shadow:-3px 0 6px #0004}.tabs{display:flex;flex-wrap:wrap;gap:8px;padding-top:18px}
 .tabs button{border:2px solid #fff8;background:none;border-radius:22px;padding:6px 13px;font-weight:700;color:#fff}.tabs [aria-pressed=true]{background:#fff;border-color:#fff;color:var(--dark)}
 .tools{display:flex;flex-wrap:wrap;gap:10px;padding-block:12px 6px}
@@ -164,6 +164,7 @@ main nav{display:flex;gap:4px;margin-top:20px;border-bottom:3px solid var(--edge
 #cambox{position:relative;border-radius:14px;overflow:hidden;background:#000;margin:14px 0}#cambox video{display:block;width:100%;max-height:38vh;object-fit:cover}#cambox::after{content:"";position:absolute;inset:24% 12%;border:3px solid var(--sun);border-radius:10px;box-shadow:0 0 0 999px #0007;pointer-events:none;transition:border-color .12s}#cambox.lock::after{border-color:#3ddc97}#cambox:has(video[hidden]){display:none}
 </style>
 <main><div class="in">
+ <p id="moved" hidden><strong>Your bookshelf has a new address.</strong> Open <b style="white-space:nowrap">thebookroom.web.app</b> in your phone’s browser, sign in, and add it to your home screen. Your books are already there. <a href="https://thebookroom.web.app/" target="_blank" rel="noopener">Open the new address</a></p>
  <p id="pre" hidden><strong>Preview with sample books.</strong> Real covers, full synopses and the login appear on your own site. <button class="text" id="clear">Clear the samples</button></p>
  <nav aria-label="Main"><button id="n-shelf" aria-current="true">Shelf</button><button id="n-foryou" aria-current="false">Recommended</button><button id="n-stats" aria-current="false">Stats<span class="wd"> and goals</span></button></nav>
  <div id="v-shelf">
