@@ -129,7 +129,7 @@ const showOpen = () => { $('o-open').checked = anyone; $('o-open').disabled = fa
 $('o-open').onchange = async e => { const v = e.target.checked; e.target.disabled = true; tell(''); try { await F.setDoc(joinRef(), {open: v}); anyone = v } catch (x) { console.error(x); tell(plain(x)) } showOpen(); $('o-open').focus() };
 $('o-c').onsubmit = async e => { e.preventDefault(); const v = $('o-code').value.trim(); if (v.length < 6) return tell('Use at least 6 characters.');
   e.submitter && (e.submitter.disabled = true); try { await F.setDoc(access(), {code: v}); code = v; tell(anyone ? 'Saved. It isn’t needed while anyone can join.' : 'Saved. New readers need this code to join.') } catch (x) { console.error(x); tell(plain(x)) } e.submitter && (e.submitter.disabled = false) };
-$('o-inv').onclick = async () => { if (!code && !anyone) return tell('Save an invite code first.'); const t = `Here’s your bookshelf app: ${location.origin + location.pathname}${anyone ? '' : '\nYour invite code: ' + code}`;
+$('o-inv').onclick = async () => { if (!code && !anyone) return tell('Save an invite code first.'); const t = `Here’s your bookshelf app: ${HOME}${anyone ? '' : '\nYour invite code: ' + code}`;
   try { await navigator.clipboard.writeText(t); tell('Invite copied. Paste it into a text or email.') } catch { tell(t) } };
 // One account can keep everyone's books filled in while the app is closed. A scheduled job on GitHub signs in as it.
 let folks = [], aide = null; const nameOf = id => folks.find(r => r.id === id)?.email || 'a reader who left';
@@ -156,7 +156,8 @@ async function readers() {
 
 // ---- home screen
 const onHome = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-if (live && !onHome && (ios || /Android/.test(ua))) { $('a2h').hidden = false;
+const old = location.hostname.endsWith('github.io'), HOME = old ? 'https://thebookroom.web.app/' : location.origin + location.pathname; if (live) $('moved').hidden = !old;
+if (live && !old && !onHome && (ios || /Android/.test(ua))) { $('a2h').hidden = false;
   $('a2h-t').textContent = ios ? 'In Safari, tap Share, then Add to Home Screen. Open it from the new icon, then create your account there.' : 'In Chrome, tap the three dots, then Add to Home screen. Open it from the new icon.' }
 if (live && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
