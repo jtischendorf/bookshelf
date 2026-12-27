@@ -360,7 +360,7 @@ function lost(isbn, t) {
   a.href = 'https://www.amazon.com/s?k=' + isbn; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'See it on Amazon'; d.append(b, a); $('an').append(d);
 }
 const blank = {author: '', liked: '', after: '', notes: '', isbn: '', about: '', img: '', looked: false, sorted: false, series: '', num: 0, mates: [], sets: [], pages: 0, genre: '', past: [], color: '', ink: '', started: '', finished: ''};
-window.SHELF = {putSets: (id, sets) => setBook(id, {sets}), setNames, pickSets, addSets, names, twinOf, verdict, readCover, hex, sorting: id => !!sorting[id], snap: (n, line, st, sets) => { snapSets = sets || []; pend = n || ''; link = line || ''; if (st) lastSt = st; $('cam').click() }, blank, split, NAME, DONE, GONE, HAD, drip,books: () => books, esc, norm, last, cover, put, toast, openBook, today, scanned, load, small, blob, draw};
+window.SHELF = {rounds: (...a) => rounds(...a), putSets: (id, sets) => setBook(id, {sets}), setNames, pickSets, addSets, names, twinOf, verdict, readCover, hex, sorting: id => !!sorting[id], snap: (n, line, st, sets) => { snapSets = sets || []; pend = n || ''; link = line || ''; if (st) lastSt = st; $('cam').click() }, blank, split, NAME, DONE, GONE, HAD, drip,books: () => books, esc, norm, last, cover, put, toast, openBook, today, scanned, load, small, blob, draw};
 
 // ---- version
 // Compares this copy with the one on the website, when the app opens, comes back into view, or Account is opened.
@@ -384,7 +384,7 @@ async function recheckTitle() {
 }
 $('mix').onclick = () => { for (const id of Object.keys(mixed)) { const b = books.find(x => x.id === id), r = mixed[id]; delete mixed[id]; if (b && confirm(`The barcode on “${b.title}” belongs to “${window.LOOKUP.nicer(r.title)}” by ${r.author}. Is that the book you have?`)) { setBook(id, {title: window.LOOKUP.nicer(r.title).slice(0, 300), author: r.author, img: r.img || '', about: '', pages: r.pages || 0, color: '', ink: '', series: '', num: 0, mates: [], genre: '', looked: false, sorted: false}); enrich(id) } } mixDraw() };
 async function drip() {
-  clearTimeout(dripT); if (!LIB.live || !ready) return; if (!document.hidden && !document.querySelector('dialog[open]') && await recheckTitle()) { dripT = setTimeout(drip, 2500); return } const can = await LIB.canRead(), dry = window.LOOKUP.low(), wait = books.filter(b => !b.looked || (can && !b.sorted)), left = dry ? [] : wait; $('drip').hidden = left.length < 4 || pause > 3; $('drip').textContent = `Filling in details for ${left.length} books. You can keep using the app.`; if (dry && wait.length) { $('drip').hidden = false; $('drip').textContent = `${wait.length === 1 ? '1 book is' : wait.length + ' books are'} waiting for a synopsis or series. They’ll fill in after Google’s daily limit starts over tonight, whenever the app is open.` }
+  clearTimeout(dripT); if (!LIB.live || !ready || LIB.away) return; if (!document.hidden && !document.querySelector('dialog[open]') && await recheckTitle()) { dripT = setTimeout(drip, 2500); return } const can = await LIB.canRead(), dry = window.LOOKUP.low(), wait = books.filter(b => !b.looked || (can && !b.sorted)), left = dry ? [] : wait; $('drip').hidden = left.length < 4 || pause > 3; $('drip').textContent = `Filling in details for ${left.length} books. You can keep using the app.`; if (dry && wait.length) { $('drip').hidden = false; $('drip').textContent = `${wait.length === 1 ? '1 book is' : wait.length + ' books are'} waiting for a synopsis or series. They’ll fill in after Google’s daily limit starts over tonight${window.SHELF_CONFIG?.helper ? '' : ', whenever the app is open'}.` }
   // With nothing new to fill in, books whose series was missed, or was listed the old way, are checked again one by one.
   if (!left.length && can && !document.hidden && !document.querySelector('dialog[open]') && window.LOOKUP.spent() < 500) { const b = books.find(x => x.sorted && x.num !== -1 && !sorting[x.id] && !tried[x.id] && (x.series ? !seen[norm(x.series)] : !['Nonfiction', 'Memoir', 'Poetry'].includes(x.genre))); const thin = !b && books.find(x => x.looked && String(x.about || '').length < 80 && !tried['t' + x.id]); if (thin) { tries('t' + thin.id); await lookup(thin.id, thin.isbn || undefined); dripT = setTimeout(drip, 8000); return } if (b) { await details(b.id, true, true); dripT = setTimeout(drip, tried[b.id] ? 5000 : 30000); return } }
   if (!left.length || pause > 3 || document.hidden) { dripT = setTimeout(drip, 20000); if (pause > 3 && navigator.onLine) pause -= .1; return }
@@ -392,6 +392,21 @@ async function drip() {
   dripT = setTimeout(drip, pause ? 15000 : 4000);
 }
 setTimeout(drip, 6000);
+// The background helper: one account the owner picked goes from shelf to shelf, a few books at a time, and fills in what's missing. The database rules keep it to lookup details.
+const rounds = async (ms, gap = 4000) => {
+  const H = LIB.helper, was = H && await H.on(); if (!was) return {no: true}; LIB.away = true; clearTimeout(dripT);
+  const end = Date.now() + ms, nap = t => new Promise(r => setTimeout(r, t)), skip = new Set, get = id => books.find(x => x.id === id), stop = () => Date.now() > end || fails > 4 || window.LOOKUP.low(); let fails = 0, did = 0;
+  window.LOOKUP.resume(was.day, was.used); const all = await H.readers(), n = all.length ? new Date().getHours() % all.length : 0, count = async () => { let t = 0; for (const u of all) t += await H.waiting(u); return t }, start = await count();
+  let todo = start ? [...all.slice(n), ...all.slice(0, n)] : [];
+  while (todo.length && !stop()) { const next = [];
+    for (const u of todo) { if (stop()) break; const l = (await H.visit(u)).filter(b => !skip.has(b.id)).slice(0, 8); if (l.length) next.push(u);
+      for (const {id} of l) { if (stop()) break; if (!get(id).looked) await lookup(id, get(id).isbn || undefined);
+        for (let i = 0; i < 2 && get(id) && !get(id).sorted && !stop(); i++) { if (i) await nap(gap * 5); await details(id, false, true) }
+        if (get(id)?.looked && get(id).sorted) { did++; fails = 0 } else { skip.add(id); fails++ } await nap(gap) }
+      await H.saved() }
+    todo = next }
+  const left = await count(), limit = window.LOOKUP.low(); await H.done({ran: Date.now(), did, left, ...window.LOOKUP.today()}); return {readers: all.length, start, did, left, limit, off: !!start && !did && !limit};
+};
 $('clear').onclick = () => { books.forEach(b => LIB.del(b.id)); $('pre').firstElementChild.textContent = 'Preview.'; $('clear').hidden = true };
 window.SAMPLES = () => Object.fromEntries([{"title": "Pride and Prejudice", "author": "Jane Austen", "status": "read", "liked": "yes", "after": "keep", "isbn": "9780141439518", "about": "Sharp-witted Elizabeth Bennet misjudges proud Mr. Darcy, and he misjudges her right back, while her mother schemes to marry off five daughters.", "started": "2026-01-06", "finished": "2026-01-19", "pages": 352, "genre": "Classic"},
   {"title": "Little Women", "author": "Louisa May Alcott", "status": "read", "liked": "yes", "after": "keep", "about": "Four sisters with very different dreams grow up in Massachusetts while their father is away at war.", "started": "2026-02-02", "finished": "2026-02-27", "pages": 504, "genre": "Classic", "series": "Little Women", "num": 1, "mates": [{"n": 1, "t": "Little Women", "a": "Louisa May Alcott"}, {"n": 2, "t": "Little Men", "a": "Louisa May Alcott"}, {"n": 3, "t": "Jo’s Boys", "a": "Louisa May Alcott"}]},
