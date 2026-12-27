@@ -1,7 +1,7 @@
 // Paste the values Firebase shows you (SETUP.md) between the quotes.
 // These are meant to be public. The rules you publish in Firebase protect everyone's shelf.
 window.SHELF_CONFIG = {
-  version: "2.5", released: "Dec 26, 2026",   // change both with every release; open apps compare this with their own
+  version: "2.6", released: "Dec 27, 2026",   // change both with every release; open apps compare this with their own
   firebase: {
     apiKey: "AIzaSyCS_3QPkE5Q-eyL5-Py7j0_3FmHnzLvhgA",
     authDomain: "my-bookshelf-2dd43.firebaseapp.com",
@@ -11,5 +11,6 @@ window.SHELF_CONFIG = {
   coverKey: "6LenvVAuAAAAAAdo3P4B_zknrDW0USdJgqphNXzW",                          // the site key from "Turn on cover reading"
   coverModel: "gemini-3.5-flash-lite", backupModel: "gemini-3.1-flash-lite",   // the Google model that reads covers
   booksKey: "AIzaSyA0t_d_pvr4AfaKKyvA_kRJNqDeaKpVF44",   // Google Books, from the My Bookshelf project. Only works on jtischendorf.github.io
+  helper: false,   // true once the background helper is running: phones then leave it a share of the day's lookups
   contactEmail: ""
 };
