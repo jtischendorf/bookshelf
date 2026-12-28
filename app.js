@@ -370,7 +370,7 @@ async function newest(now) {
   try { const v = (await (await fetch('config.js?' + Date.now(), {cache: 'no-store'})).text()).match(/version: "([^"]+)"/)?.[1], old = !!v && v !== VER; $('ver').textContent = `Version ${VER}, ${window.SHELF_CONFIG.released}. ${old ? `Version ${v} is ready.` : 'You have the newest version.'}`; $('upd').hidden = $('upd2').hidden = !old }
   catch { $('ver').textContent = `Version ${VER}, ${window.SHELF_CONFIG.released}. Couldn’t check for updates.` }
 }
-$('upd').onclick = $('upd2').onclick = async e => { e.currentTarget.disabled = true; e.currentTarget.textContent = 'Updating…'; flush(); await Promise.allSettled(['./', 'index.html', 'app.js', 'pages.js', 'import.js', 'data.js', 'lookup.js', 'config.js'].map(f => fetch(f, {cache: 'reload'}))); location.reload() };
+$('upd').onclick = $('upd2').onclick = async e => { e.currentTarget.disabled = true; e.currentTarget.textContent = 'Updating…'; flush(); await Promise.allSettled(['./', 'index.html', 'app.js', 'pages.js', 'room.js', 'import.js', 'data.js', 'lookup.js', 'config.js'].map(f => fetch(f, {cache: 'reload'}))); location.reload() };
 $('me').addEventListener('click', () => newest(true)); document.addEventListener('visibilitychange', () => { if (!document.hidden) newest() }); setTimeout(newest, 4000);
 
 // ---- start
@@ -378,11 +378,24 @@ $('me').addEventListener('click', () => newest(true)); document.addEventListener
 let dripT = 0, pause = 0;
 // Books scanned while the lists were mixing up shared barcodes are checked once. Nothing changes until the reader says so.
 let hold = 0; const mixed = {}, mixDraw = () => { const n = Object.keys(mixed).filter(id => books.some(b => b.id === id)).length; $('mix').hidden = !n; $('mix').textContent = `${n === 1 ? '1 book' : n + ' books'} may have the wrong title` };
+const askedName = new Set;
 async function recheckTitle() {
+  // A book saved under a stand-in name gets its real one looked up by its barcode.
+  const j = Date.now() >= hold && !window.LOOKUP.blocked() && books.find(x => x.isbn && !askedName.has(x.id) && window.LOOKUP.junk(x.title, x.author));
+  if (j) { askedName.add(j.id); try { mixed[j.id] = {...await window.LOOKUP.quick(j.isbn), bad: true}; mixDraw() } catch (e) { console.error(e) } return true }
   const b = books.find(x => x.isbn && x.added > 1798178400000 && !tried['v' + x.id]); if (!b || Date.now() < hold || window.LOOKUP.blocked()) return false;
   try { const r = await window.LOOKUP.check(b.isbn); tries('v' + b.id); if (r && !r.unsure && r.others.some(t => window.LOOKUP.same(t, b.title)) && !window.LOOKUP.same(r.title, b.title)) { mixed[b.id] = r; mixDraw() } } catch (e) { console.error(e); hold = Date.now() + 60000 } return true;
 }
-$('mix').onclick = () => { for (const id of Object.keys(mixed)) { const b = books.find(x => x.id === id), r = mixed[id]; delete mixed[id]; if (b && confirm(`The barcode on “${b.title}” belongs to “${window.LOOKUP.nicer(r.title)}” by ${r.author}. Is that the book you have?`)) { setBook(id, {title: window.LOOKUP.nicer(r.title).slice(0, 300), author: r.author, img: r.img || '', about: '', pages: r.pages || 0, color: '', ink: '', series: '', num: 0, mates: [], genre: '', looked: false, sorted: false}); enrich(id) } } mixDraw() };
+function realName(b, r) {
+  if (!r.title) { openBook(b.id); return toast('This book needs its real title. Type it in the title box.') }
+  const twin = books.find(x => x.id !== b.id && window.LOOKUP.same(x.title, r.title) && norm(last(x.author)) === norm(last(r.author)) && x.status !== 'want' && !GONE(x)), says = `“${b.title}” is really “${r.title}” by ${r.author}`;
+  if (twin && confirm(`${says}, and that book is already on your shelf. Remove the extra one? Cancel keeps both.`)) {
+    // Anything she wrote on the extra one moves to the one that stays.
+    const p = {}; for (const k of ['notes', 'liked', 'after', 'started', 'finished', 'spot']) if (b[k] && !twin[k]) p[k] = b[k]; if (['read', 'reading', 'dnf'].includes(b.status) && twin.status === 'have') p.status = b.status; if (b.past?.length && !twin.past?.length) p.past = b.past; if (b.sets.some(s => !twin.sets.includes(s))) p.sets = [...new Set([...twin.sets, ...b.sets])]; if (Object.keys(p).length) setBook(twin.id, p);
+    const {id, ...d} = b; books = books.filter(x => x.id !== id); LIB.del(id); draw(); return toast(`Removed “${b.title}”. “${twin.title}” is still on your shelf.`, 'Undo', () => LIB.put(id, d)) }
+  if (twin || confirm(`${says}. Fix its title?`)) { setBook(b.id, {title: r.title.slice(0, 300), author: r.author, img: r.img || b.img, pages: r.pages || b.pages, series: '', num: 0, mates: [], looked: false, sorted: false}); enrich(b.id) }
+}
+$('mix').onclick = () => { for (const id of Object.keys(mixed)) { const b = books.find(x => x.id === id), r = mixed[id]; delete mixed[id]; if (r.bad) { if (b && window.LOOKUP.junk(b.title, b.author)) realName(b, r); continue } if (b && confirm(`The barcode on “${b.title}” belongs to “${window.LOOKUP.nicer(r.title)}” by ${r.author}. Is that the book you have?`)) { setBook(id, {title: window.LOOKUP.nicer(r.title).slice(0, 300), author: r.author, img: r.img || '', about: '', pages: r.pages || 0, color: '', ink: '', series: '', num: 0, mates: [], genre: '', looked: false, sorted: false}); enrich(id) } } mixDraw() };
 async function drip() {
   clearTimeout(dripT); if (!LIB.live || !ready || LIB.away) return; if (!document.hidden && !document.querySelector('dialog[open]') && await recheckTitle()) { dripT = setTimeout(drip, 2500); return } const can = await LIB.canRead(), dry = window.LOOKUP.low(), wait = books.filter(b => !b.looked || (can && !b.sorted)), left = dry ? [] : wait; $('drip').hidden = left.length < 4 || pause > 3; $('drip').textContent = `Filling in details for ${left.length} books. You can keep using the app.`; if (dry && wait.length) { $('drip').hidden = false; $('drip').textContent = `${wait.length === 1 ? '1 book is' : wait.length + ' books are'} waiting for a synopsis or series. They’ll fill in after Google’s daily limit starts over tonight${window.SHELF_CONFIG?.helper ? '' : ', whenever the app is open'}.` }
   // With nothing new to fill in, books whose series was missed, or was listed the old way, are checked again one by one.
