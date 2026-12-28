@@ -145,7 +145,8 @@ $('ps').innerHTML = ['have', 'read', 'want', 'dnf'].map(k => `<option value="${k
 $('m1').onclick = () => { spot = ''; setPile(false) }; $('mp').onclick = () => { try { tone ||= new (window.AudioContext || window.webkitAudioContext); tone.resume() } catch {} setPile(true) };
 // Scans that didn't find a book wait here until they're sorted out or removed.
 let review = false, again = false, into = [];
-const intoDraw = () => { $('pcP').hidden = !spot; $('pcP').textContent = spot ? `Going on the ${S.room.name(spot)}, ${S.room.way(spot)}.` : ''; $('pcT').textContent = into.length ? `Going in ${S.names(into)}.` : ''; $('pcB').textContent = into.length ? 'Change' : 'Put these in a collection' };
+const intoDraw = () => { $('psW').hidden = !pile || !S.room?.any(); $('psB').textContent = spot ? 'Change the shelf' : 'Put these in a bookcase'; $('pcP').hidden = !spot; $('pcP').textContent = spot ? `Going on the ${S.room.name(spot)}, ${S.room.way(spot)}.` : ''; $('pcT').textContent = into.length ? `Going in ${S.names(into)}.` : ''; $('pcB').textContent = into.length ? 'Change' : 'Put these in a collection' };
+$('psB').onclick = () => S.room.choose('Every book you scan next goes here.', spot, k => { spot = k; if (k && $('ps').value === 'want') $('ps').value = 'have'; intoDraw() });
 $('pcB').onclick = () => S.pickSets('Every book you scan next goes in here.', into, [], l => { into = l; intoDraw() }); const bad = r => r.s === 'lost' || r.s === 'slow';
 S.sorted = (n, id, t) => { const r = rows.find(r => r.i === n && bad(r)); if (r) { Object.assign(r, {id, t, s: 'add'}); setTimeout(() => put(r), 300); saveRows() } };
 S.sortNext = () => { if (again && rows.some(bad)) S.review(); again = false };
@@ -196,7 +197,7 @@ setInterval(() => { if (document.hidden || !navigator.onLine || !LIB.live || row
 function pileHit(r) {
   if (asking || $('cd').open) return;
   const n = r.n, now = Date.now(); const was = shown[n] || 0; shown[n] = now; if (!r.one && now - was < 2500) return;
-  const o = rows.find(x => x.i === n); if (o && bad(o)) { beep(true); flash(true); say('Trying that one again.'); o.at = now; o.skip = quiet; o.why = ''; o.n = 0; o.cs = into; o.pl = spot; o.w = $('ps').value; rows.splice(rows.indexOf(o), 1); rows.unshift(o); return find(o) } if (o) { beep(false); flash(false); say(`“${o.t || n}” is already in this pile.`); return } beep(true); flash(true); const row = {skip: quiet, i: n, s: 'look', g: r.guess, at: now, w: $('ps').value, cs: into, pl: spot}; rows.unshift(row); say('Got it. Next book.'); find(row);
+  const o = rows.find(x => x.i === n); if (o && bad(o)) { beep(true); flash(true); say('Trying that one again.'); o.at = now; o.skip = quiet; o.why = ''; o.n = 0; o.cs = into; o.pl = spot; o.w = $('ps').value; rows.splice(rows.indexOf(o), 1); rows.unshift(o); return find(o) } if (o && spot && o.pl !== spot && (o.id || o.own)) { o.pl = spot; put(o); if (o.s === 'have') o.m = 'You have this one. It’s in its place now.'; beep(true); flash(true); say(`“${o.t || n}” goes on this shelf now.`); saveRows(); return S.pileDraw() } if (o) { beep(false); flash(false); say(`“${o.t || n}” is already in this pile.`); return } beep(true); flash(true); const row = {skip: quiet, i: n, s: 'look', g: r.guess, at: now, w: $('ps').value, cs: into, pl: spot}; rows.unshift(row); say('Got it. Next book.'); find(row);
 }
 $('pl').onclick = e => { const k = e.target.closest('[data-p]'); if (!k) return; const r = rows[k.dataset.i], d = k.dataset.p; if (!r) return;
   if (d === 'sets') { const b = S.books().find(b => b.id === (r.id || r.own)); if (r.s !== 'look') S.pickSets(b?.title || r.t || 'ISBN ' + r.i, b ? b.sets : r.cs || [], [b?.series], l => { if (b) S.putSets(b.id, l); else r.cs = l; saveRows(); S.pileDraw() }); return }
