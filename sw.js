@@ -1,5 +1,5 @@
 // Keeps a copy of the app on the phone so it opens with no signal. Online, the newest version always wins.
-const C = 'my-bookshelf', FILES = ['./', 'index.html', 'app.js', 'pages.js', 'import.js', 'barcode.js', 'data.js', 'lookup.js', 'config.js', 'firebase.js', 'privacy.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'fraunces-latin-wght-normal.woff2', 'nunito-sans-latin-wght-normal.woff2'];
+const C = 'my-bookshelf', FILES = ['./', 'index.html', 'app.js', 'pages.js', 'room.js', 'import.js', 'barcode.js', 'data.js', 'lookup.js', 'config.js', 'firebase.js', 'privacy.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'fraunces-latin-wght-normal.woff2', 'nunito-sans-latin-wght-normal.woff2'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
