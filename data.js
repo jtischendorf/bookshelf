@@ -61,7 +61,7 @@ async function run(parts, bg, alt) {
   throw Error('429 quota');
 }
 LIB.ask = async (prompt, bg, alt) => { const c = await claude; return c ? c.json(prompt, {modelTier: 'default'}) : run(prompt, bg, alt) };
-LIB.read = async (prompt, blob) => { const c = await claude; return c ? c.json(prompt, {images: [blob], modelTier: 'default'}) : run([prompt, {inlineData: {mimeType: 'image/jpeg', data: await b64(blob)}}]) };
+LIB.read = async (prompt, blob) => { const c = await claude; return c ? c.json(prompt, {images: [].concat(blob), modelTier: 'default'}) : run([prompt, ...await Promise.all([].concat(blob).map(async b => ({inlineData: {mimeType: 'image/jpeg', data: await b64(b)}})))]) };
 
 // ---- sign in
 let mode = 'create', working = false, anyone = false;
