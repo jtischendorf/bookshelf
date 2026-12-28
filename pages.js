@@ -130,7 +130,7 @@ function aimAt(v, grow = 0) {
 let aim = null, rest = 0;
 const steady = r => { const now = Date.now(); if (!r?.n || r.wide < .2) { if (aim && now - aim.last > 600) { aim = null; $('cambox').classList.remove('lock') } return false } if (aim?.n !== r.n) { aim = {n: r.n, from: now, last: now, seen: 1}; $('cambox').classList.add('lock'); return false } aim.last = now; aim.seen++; return aim.seen > 2 && now - aim.from >= 400 };
 // The camera stays warm for a moment after a scan, so the next book in a pile starts right away.
-const lens = () => cam?.getVideoTracks()[0], cold = () => { clearTimeout(off); cam?.getTracks().forEach(t => t.stop()); cam = null }, stop = () => { clearTimeout(timer); tick++; $('sv').srcObject = null; clearTimeout(off); off = setTimeout(cold, 45000) }, say = t => $('sm').textContent = t;
+const lens = () => cam?.getVideoTracks()[0], cold = () => { clearTimeout(off); cam?.getTracks().forEach(t => t.stop()); cam = null }, stop = () => { clearTimeout(timer); tick++; $('sv').srcObject = null; rested(true); clearTimeout(off); off = setTimeout(cold, 300000) }, rested = on => cam?.getVideoTracks().forEach(t => t.enabled = !on), say = t => $('sm').textContent = t;
 document.addEventListener('visibilitychange', () => { if (document.hidden && !$('scan').open) cold() });
 // ---- a pile: the camera stays open and every book goes straight on the shelf
 let pile = false, rows = (() => { try { return JSON.parse(localStorage.getItem('shelf-pile')) || [] } catch { return [] } })().map(r => ({...r, s: r.s === 'look' ? 'slow' : r.s, skip: true, n: 0, wait: r.s === 'look' || r.s === 'slow'})), prev = '', shown = {}, tone = null;
@@ -208,14 +208,21 @@ const printed = async c => { const r = await LIB.read('This photo shows part of 
 const fits = (n, add) => !add || n.slice(3, 12).endsWith(add.slice(1));
 // Taking a photo with the phone's own camera, or leaving the app, can leave the scanner with a dead, black picture. So it's let go first, and started again whenever it goes dark.
 for (const k of ['cam', 'lib', 'sf']) $(k).addEventListener('click', () => cold());
-document.addEventListener('visibilitychange', () => { if (!document.hidden && $('scan').open && !review) { cold(); watch() } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && $('scan').open && !review && !opening) { cold(); watch() } });
+// An iPhone may ask for the camera again each time it's opened, so it's asked for once, whoever is waiting, and kept resting between scans.
+let opening = null; const openCam = () => opening ||= navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment', width: {ideal: 1920}, height: {ideal: 1080}}}).then(s => { cam = s; return s }).finally(() => opening = null);
+// Right after the permission question the picture can fail to start. It's connected again until frames arrive.
+// The iPhone can keep drawing the picture at its old size, off in a corner, so the box is nudged by a pixel to make it line up.
+const nudge = () => { const v = $('sv'), h = v.clientHeight; if (!h) return; v.style.height = h - 1 + 'px'; requestAnimationFrame(() => requestAnimationFrame(() => v.style.height = '')) };
+for (const k of ['loadedmetadata', 'resize', 'playing']) $('sv').addEventListener(k, () => { nudge(); setTimeout(nudge, 350) });
+const roll = async me => { const v = $('sv'), nap = ms => new Promise(r => setTimeout(r, ms)); for (let i = 0; i < 4; i++) { if (i) { v.srcObject = null; await nap(60) } if (me !== tick) return; v.srcObject = cam; await Promise.race([v.play().catch(e => console.error(e)), nap(1200)]); for (let j = 0; j < 8 && me === tick && !(v.videoWidth && !v.paused && v.readyState > 1); j++) await nap(100); if (me !== tick || (v.videoWidth && !v.paused && v.readyState > 1)) return } };
 let dark = 0, revived = 0;
 const alive = (v, c) => { const now = Date.now(); if (v.paused) v.play().catch(() => {}); const t = lens(); let ok = !!t && t.readyState === 'live' && !t.muted && v.videoWidth > 0; if (ok && c.width) { const d = c.getContext('2d').getImageData(0, c.height >> 1, c.width, 1).data; let m = 0; for (let i = 0; i < d.length; i += 40) m = Math.max(m, d[i], d[i + 1], d[i + 2]); ok = m > 12 } if (ok) { dark = 0; return true } dark ||= now; if (now - dark < 2500 || now - revived < 7000) return true; dark = 0; revived = now; cold(); watch(); return false };
 $('bar').onclick = e => { if (e.isTrusted) spot = '';
   $('scan').showModal(); $('sv').hidden = false; setPile(pile); watch() };
 const watch = async () => {
   $('sv').hidden = false; clearTimeout(off); clearTimeout(timer); say(cam ? 'Ready for the next one.' : 'Starting the camera…'); const me = ++tick;
-  try { if (cam && (lens()?.readyState !== 'live' || lens()?.muted)) cold(); if (!cam?.active) { const s = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment', width: {ideal: 1920}, height: {ideal: 1080}}}); if (me !== tick || !$('scan').open) return s.getTracks().forEach(t => t.stop()); cam = s } $('sv').srcObject = cam; await $('sv').play(); say('Hold the barcode steady inside the yellow box.') }
+  try { if (cam && (lens()?.readyState !== 'live' || lens()?.muted)) cold(); if (!cam?.active) { await openCam(); if (me !== tick) { if (!$('scan').open) stop(); return } } rested(false); await roll(me); if (me !== tick) return; say('Hold the barcode steady inside the yellow box.') }
   catch (e) { console.error(e); if (me !== tick) return; cam = null; $('sv').hidden = true; return say('The camera isn’t available here. Take a photo of the barcode, or type the ISBN.') }
   const c = document.createElement('canvas'), x = c.getContext('2d', {willReadFrequently: true}), v = $('sv'); let store = 0, reads = 0, reading = false, far = 0; aim = null; rest = 0;
   const loop = async () => { if (me !== tick || !alive(v, c)) return; if (v.videoWidth) { const [sx, sy, w, h] = aimAt(v, .02); c.width = Math.min(1200, w); c.height = c.width * h / w; x.drawImage(v, sx, sy, w, h, 0, 0, c.width, c.height); const r = asking || $('cd').open || Date.now() < rest ? null : await decode(c); if (me !== tick) return; if (r?.n && r.wide && r.wide < .2) { if (++far === 5) say('A little closer, please.') } else if (r?.n) far = 0; if (steady(r)) { const fresh = !aim.done; aim.done = true; if (hit(r)) return; if (fresh) rest = Date.now() + 900 }
@@ -230,4 +237,25 @@ $('sf').onchange = async e => { const f = e.target.files[0]; e.target.value = ''
     if (await LIB.canRead()) { const n = await printed(S.small(im, 1600)); if (n && fits(n, add)) { if (pile) return pileHit({n, one: true}); if (hit({n})) return } } } catch (x) { console.error(x) }
   say('No ISBN found in that photo. Try again closer up, type the ISBN, or snap the cover.') };
 $('si').onsubmit = e => { e.preventDefault(); const n = window.LOOKUP.good($('sn').value); if (!n) return say('That ISBN doesn’t look right. It has 10 or 13 digits.'); $('sn').value = ''; if (pile) return pileHit({n, one: true}); $('scan').close(); S.scanned(n) };
+
+// ---- swiping and the phone's own back gesture
+// Each step in (a page, a bookcase, a shelf, an open window) is one step in the phone's history, so going back undoes just that step.
+const phoneApp = navigator.standalone === true;
+// In an iPhone home screen app a change of history can shut off the camera, so there the back swipe is handled here instead.
+if (phoneApp) document.documentElement.style.overscrollBehaviorX = document.body.style.overscrollBehaviorX = 'none';
+const sheets = [], deep = () => { const open = [...document.querySelectorAll('dialog[open]')]; for (let i = sheets.length - 1; i >= 0; i--) if (!open.includes(sheets[i])) sheets.splice(i, 1); for (const d of open) if (!sheets.includes(d)) sheets.push(d); const at = !$('v-room').hidden && S.room ? S.room.state().at : null; return sheets.length + ($('v-shelf').hidden ? 1 : 0) + (at?.c ? 1 : 0) + (at?.c && at.s >= 0 ? 1 : 0) + (!$('v-shelf').hidden && !$('setB').hidden ? 1 : 0) };
+const shut = d => { const x = d.querySelector('[data-close]'); x ? x.click() : d.close() };
+const stepBack = () => { if (sheets.length) return shut(sheets.at(-1)); if ($('v-shelf').hidden) return !$('v-room').hidden && !$('rback').hidden ? $('rback').click() : $('n-shelf').click(); if (!$('setB').hidden) $('setX').click() };
+let going = false, mT = 0; const mark = () => { if (phoneApp || $('app').hidden) return; const d = deep(), n = history.state?.n || 0; if (going) return; if (d > n) for (let i = n + 1; i <= d; i++) history.pushState({n: i}, ''); else if (d < n) { going = true; history.go(d - n) } };
+if (!phoneApp) history.replaceState({n: 0}, ''); new MutationObserver(() => { clearTimeout(mT); mT = setTimeout(mark, 60) }).observe(document.body, {subtree: true, attributes: true, attributeFilter: ['open', 'hidden']});
+addEventListener('popstate', e => { if (going) { going = false; return mark() } const to = e.state?.n || 0; for (let i = 0; i < 12 && deep() > to; i++) { const d = deep(); stepBack(); if (deep() >= d) break } mark() });
+// A quick sideways swipe goes to the next page, or the next bookcase when one is open.
+let sw = null; document.addEventListener('touchstart', e => {
+  const t = e.touches[0], el = e.target; sw = null; if (e.touches.length > 1 || !el.closest) return; if (phoneApp && t.clientX < 26) { sw = {x: t.clientX, y: t.clientY, t: e.timeStamp, edge: true}; return } const d = el.closest('dialog');
+  if (d) { if (innerWidth <= 600 && d.scrollTop <= 0 && t.clientY - d.getBoundingClientRect().top < 74 && !el.closest('button, input, select, a')) pull(d, t.clientY); return }
+  if (el.closest('#r3w, input, select, textarea, [contenteditable]') || t.clientX < 26 || t.clientX > innerWidth - 26 || !el.closest('main')) return; sw = {x: t.clientX, y: t.clientY, t: e.timeStamp} }, {passive: true});
+document.addEventListener('touchend', e => { const s = sw; sw = null; if (!s || e.touches.length || String(getSelection())) return; const t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y; if (e.timeStamp - s.t > 700 || Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy)) return; if (s.edge) { if (dx > 0 && deep() > 0) stepBack(); return } const dir = dx < 0 ? 1 : -1;
+  if (!$('v-room').hidden && S.room?.state().at.c) return S.room.flick(dir); const l = ['shelf', 'room', 'foryou', 'stats'].map(k => $('n-' + k)), n = l[l.findIndex(b => b.getAttribute('aria-current') === 'true') + dir]; if (n) { n.click(); const y = n.parentElement.getBoundingClientRect().top; if (y < 0) scrollBy(0, y - 8) } }, {passive: true});
+// Pulling a window down by its top closes it.
+function pull(d, y0) { let dy = 0; const move = e => { dy = e.touches.length > 1 ? 0 : Math.max(0, e.touches[0].clientY - y0); if (dy > 4) { e.preventDefault(); d.style.transition = 'none'; d.style.transform = `translateY(${dy}px)` } }, end = () => { removeEventListener('touchmove', move); removeEventListener('touchend', end); removeEventListener('touchcancel', end); d.style.transition = d.style.transform = ''; if (dy > 90) shut(d) }; addEventListener('touchmove', move, {passive: false}); addEventListener('touchend', end); addEventListener('touchcancel', end) }
 }
