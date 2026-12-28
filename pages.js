@@ -145,7 +145,7 @@ $('ps').innerHTML = ['have', 'read', 'want', 'dnf'].map(k => `<option value="${k
 $('m1').onclick = () => { spot = ''; setPile(false) }; $('mp').onclick = () => { try { tone ||= new (window.AudioContext || window.webkitAudioContext); tone.resume() } catch {} setPile(true) };
 // Scans that didn't find a book wait here until they're sorted out or removed.
 let review = false, again = false, into = [];
-const intoDraw = () => { $('pcP').hidden = !spot; $('pcP').textContent = spot ? `Going on the ${S.room.name(spot)}, left to right.` : ''; $('pcT').textContent = into.length ? `Going in ${S.names(into)}.` : ''; $('pcB').textContent = into.length ? 'Change' : 'Put these in a collection' };
+const intoDraw = () => { $('pcP').hidden = !spot; $('pcP').textContent = spot ? `Going on the ${S.room.name(spot)}, ${S.room.way(spot)}.` : ''; $('pcT').textContent = into.length ? `Going in ${S.names(into)}.` : ''; $('pcB').textContent = into.length ? 'Change' : 'Put these in a collection' };
 $('pcB').onclick = () => S.pickSets('Every book you scan next goes in here.', into, [], l => { into = l; intoDraw() }); const bad = r => r.s === 'lost' || r.s === 'slow';
 S.sorted = (n, id, t) => { const r = rows.find(r => r.i === n && bad(r)); if (r) { Object.assign(r, {id, t, s: 'add'}); setTimeout(() => put(r), 300); saveRows() } };
 S.sortNext = () => { if (again && rows.some(bad)) S.review(); again = false };
