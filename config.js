@@ -1,7 +1,7 @@
 // Paste the values Firebase shows you (SETUP.md) between the quotes.
 // These are meant to be public. The rules you publish in Firebase protect everyone's shelf.
 window.SHELF_CONFIG = {
-  version: "3.7", released: "Dec 28, 2026",   // change both with every release; open apps compare this with their own
+  version: "3.9", released: "Dec 28, 2026",   // change both with every release; open apps compare this with their own
   firebase: {
     apiKey: "AIzaSyCS_3QPkE5Q-eyL5-Py7j0_3FmHnzLvhgA",
     authDomain: "my-bookshelf-2dd43.firebaseapp.com",
