@@ -68,12 +68,15 @@ async function seek(q, page = 1) {
 const known = (() => { try { return JSON.parse(localStorage.getItem('shelf-isbn-2')) || {} } catch { return {} } })();
 try { localStorage.removeItem('shelf-isbn') } catch {}
 const learn = (isbn, r) => { if (r.unsure) return r; delete known[isbn]; known[isbn] = [r.title, r.author, r.pages || 0, r.img || '']; const k = Object.keys(known); if (k.length > 2000) for (const x of k.slice(0, 200)) delete known[x]; try { localStorage.setItem('shelf-isbn-2', JSON.stringify(known)) } catch {} return r };
+// Some lists hold a stand-in instead of a title: "Untitled 978...", a publisher's note, or two letters. Those are never used.
+const junk = (t, a) => { const n = norm(t).replace(/ /g, ''); return !n || /^(untitled|tb[ad]|title (tb[ad]|to come|to be))\b|\b97[89]\d{10}\b|original english|english.language (work|edition)/i.test(String(t).trim()) || (n.length < 3 && !!a && !norm(a).split(' ').some(w => w.length > 2)) };
 async function quick(isbn) {
+  if (known[isbn] && junk(known[isbn][0], known[isbn][1])) delete known[isbn];
   if (known[isbn]) { const [title, author, pages, img] = known[isbn]; return {title, author, pages, img, isbn, about: '', part: true} }
   hot = Date.now() + 8000; let off = 0, got = false; const miss = e => { if (e?.message !== 'quota') off++; console.error(e); return null };
-  const shut = blocked(), first = (shut ? Promise.resolve(null) : open({title: '', author: ''}, isbn, SCAN)).then(r => r && {...r, title: nicer(r.title)}).catch(miss), late = Promise.race([first, nap(900)]);
+  const shut = blocked(), first = (shut ? Promise.resolve(null) : open({title: '', author: ''}, isbn, SCAN)).then(r => r && !junk(r.title, r.author) ? {...r, title: nicer(r.title)} : null).catch(miss), late = Promise.race([first, nap(900)]);
   const second = late.then(r => r || got || !cfg.booksKey ? null : search('isbn:' + isbn, true).then(l => { const v = l.find(x => nums(x)?.some(n => good(n) === isbn)) || (l.length === 1 ? l[0] : null); return v?.title ? {title: v.title.slice(0, 300), author: (v.authors || []).slice(0, 3).join(' and ').slice(0, 200), pages: v.pageCount || 0, isbn, about: tidy(v.description), img: String(v.imageLinks?.thumbnail || '').replace(/^http:/, 'https:').replace('&edge=curl', '')} : null })).catch(miss);
-  const third = late.then(r => r || got ? null : apple(isbn)).catch(miss), fourth = late.then(r => r || got ? null : archive(isbn)).catch(miss), need = p => p.then(r => { if (!r) throw 0; return r });
+  const third = late.then(r => r || got ? null : apple(isbn)).catch(miss), fourth = late.then(r => r || got ? null : archive(isbn)).catch(miss), need = p => p.then(r => { if (!r || junk(r.title, r.author)) throw 0; return r });
   try { return learn(isbn, {...await Promise.any([need(first), need(second), need(third), need(fourth)]), part: true}) } catch { if (off || shut || out()) throw Error(off || shut ? 'slow' : 'quota'); return null } finally { got = true; hot = Date.now() + 6000 }
 }
 // Older paperbacks carry the store's price code. Its publisher number and the small five-digit barcode beside it make up the ISBN.
@@ -94,7 +97,7 @@ async function stock(a, q, scan) {
 async function listings(b, scan) { const a = String(b.author || '').split(/ and |,|&/)[0].trim(), q = String(b.series || b.title).split(':')[0], k = norm(a) + '|' + norm(q); if (!a) return []; if (!shop.has(k)) { shop.set(k, stock(a, q, scan)); if (shop.size > 60) shop.delete(shop.keys().next().value) } return (await shop.get(k))() }
 // The helper starts from an empty browser each time, so it's told how much of today's allowance it has used already.
 const resume = (d, n) => { try { localStorage.setItem('shelf-day', gday() + ' ' + (d === gday() ? n || 0 : 0)) } catch {} }, todayUsed = () => ({day: gday(), used: spent()});
-window.LOOKUP = {resume, today: todayUsed, seek, check: isbn => open({title: '', author: ''}, isbn), low, blocked, out, nicer, good, same, listings, quick, fromStore, spent, find: async (b, isbn = '') => {
+window.LOOKUP = {resume, today: todayUsed, seek, junk, check: isbn => open({title: '', author: ''}, isbn).then(r => r && !junk(r.title, r.author) ? r : null), low, blocked, out, nicer, good, same, listings, quick, fromStore, spent, find: async (b, isbn = '') => {
   const slow = open(b, isbn), one = p => Promise.allSettled([p]).then(r => r[0]), [g] = await Promise.all([one(google(b, isbn))]), o = await one(Promise.race([slow, new Promise((_, n) => setTimeout(() => n(Error('slow')), g.value ? 5000 : 12000))])); if (g.status === 'rejected') console.error(g.reason);
   if (o.status === 'rejected' && !g.value) throw o.reason; if (g.status === 'rejected' && !o.value) throw g.reason;
   const a = g.value || {}, z = o.value || {}, r = {title: String(z.title || a.title || '').slice(0, 300), author: String(z.author || a.author || '').slice(0, 200), pages: Math.min(9999, Math.max(0, Math.round(a.pages || z.pages || 0))), isbn: isbn || a.isbn || z.isbn || '', about: (a.about || '').length < 400 && (z.about || '').length > (a.about || '').length ? z.about : a.about || '', img: z.img || a.img || ''};
